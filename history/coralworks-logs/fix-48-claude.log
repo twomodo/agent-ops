@@ -1,0 +1,33 @@
+
+$ claude implement
+`pnpm check` passes in full: format, lint, architecture, typecheck, the package tests and the four new script tests.
+
+SUBJECT: Test the launchd log path and status summary of the dispatcher
+
+1. Missing regression tests: I moved the plist rendering, the log path and the parsing of `launchctl print` output out of `scripts/agents/schedule.mjs` into a new module, `scripts/agents/launchd.mjs`, so they can be tested without starting launchd. `schedule.mjs` now uses that module and behaves the same; `pnpm agents:status` still prints `Scheduled (running; last exit: 0)`. The new `scripts/agents/launchd.test.mjs` uses `node:test` because no TypeScript or Vitest project covers `scripts/agents`. It checks that:
+   - `StandardOutPath` and `StandardErrorPath` both point to `~/Library/Logs/coralworks-agents.log`, even when the repository is on `/Volumes/...`.
+   - Status keeps a multi-word state and shows the exit code (`not running`, `78: EX_CONFIG`).
+   - A loaded job with no exit yet shows "none yet".
+   - Empty `launchctl` output shows "Not scheduled".
+
+   A new root script, `pnpm test:scripts` (`node --test scripts/agents/`), runs these tests. I added it to `pnpm check` and as a step in `.github/workflows/ci.yml`, so the tests run on every check and in CI, not only on a manual launchd run.
+
+2. Missing issue: I made no change here. The rule is right, but this run is not allowed to create issues or edit the pull request on GitHub, and that is the only way to fix it. The owner needs to open an issue for this dispatcher fix, with scope, acceptance criteria and verification, then add `Closes #<issue>` to the description of PR #48. Possible acceptance criteria:
+   - The scheduled dispatcher runs when the repository is on an external volume, with no exit 78.
+   - Both launchd output paths are under `~/Library/Logs`.
+   - `pnpm agents:status` shows the full job state and the last exit code.
+   - These points are covered by `pnpm test:scripts`.
+
+FAILED: Error: Command failed: git switch --quiet -c fix/agent-schedule-log
+fatal: a branch named 'fix/agent-schedule-log' already exists
+
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at checkExecSyncError (node:child_process:990:11)
+    at execFileSync (node:child_process:1026:15)
+    at run (file:///Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/scripts/agents/dispatch.mjs:30:10)
+    at Object.fix (file:///Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/scripts/agents/dispatch.mjs:378:3)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async runJob (file:///Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/scripts/agents/dispatch.mjs:395:5)
+    at async Promise.all (index 0)
+    at async file:///Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/scripts/agents/dispatch.mjs:444:16

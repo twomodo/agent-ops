@@ -1,0 +1,1497 @@
+
+$ codex implement
+OpenAI Codex v0.166.0
+--------
+workdir: /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a1cf12-e8ec-7e20-85b4-cbbd0f7dd60b
+--------
+user
+You are codex, implementing GitHub issue #45 in the coralWorks repository. The current
+directory is a fresh clone on branch `chore/45-move-workflow-actions-off-the-node-js-20`.
+
+Read `AGENTS.md` and `docs/development-process.md` first and follow them.
+
+The issue:
+
+# Move workflow actions off the Node.js 20 runtime
+
+### Roadmap phase
+
+none
+
+### Goal
+
+GitHub Actions no longer warns that our workflows run actions on the deprecated Node.js 20 runtime.
+
+### Acceptance criteria
+
+- [ ] Every `actions/*` and `pnpm/action-setup` step in `.github/workflows/` uses the latest major version that runs on Node.js 24.
+- [ ] Inputs that changed between the old and new major versions are adjusted, per each action's release notes.
+- [ ] No other workflow behavior changes.
+
+### Layers and files
+
+- `.github/workflows/ci.yml`
+- `.github/workflows/project-board.yml`
+
+### Out of scope
+
+Changing which jobs run, caching strategy or the Node.js version used to build the project.
+
+### Test plan
+
+CI on the pull request runs green without the Node.js 20 deprecation warning. `pnpm check` passes locally.
+
+### Depends on
+
+_No response_
+
+### Rules that apply
+
+- [ ] Changes an invariant, product meaning or layer rule (needs an ADR first)
+- [ ] Adds or changes an API route (MCP tool in operations.ts, recipes)
+- [ ] Adds UI strings (English and fa.ts)
+- [ ] Adds a database migration
+
+
+Rules for this run:
+
+- Do only what the issue asks. Change files inside this directory only.
+- Do not commit, push, or run `gh` or anything else that changes GitHub. The dispatcher commits,
+  pushes and opens the pull request from the changes you leave in the working tree.
+- Run `pnpm check` before you finish and fix what fails. Browser tests run in CI, not here.
+- If the issue is unclear, contradicts the repository rules, or cannot be done as written, change
+  nothing and end with a message whose first line is `BLOCKED:` followed by your questions.
+
+Otherwise end with a message in exactly this shape:
+
+```
+SUBJECT: <imperative commit subject in English, at most 72 characters>
+<pull request description in Markdown: what changed, then each acceptance criterion and how it
+was verified>
+```
+
+2026-11-12T09:24:49.733770Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when UnexpectedServerResponse("HTTP 403: {\"detail\":{\"error\":\"The key has no MCP servers granted, or none of its granted servers is loaded and allowed for this client IP. Grant servers or access groups to the key, its team, or its organization (object_permission.mcp_servers), check the server's allowed IPs, and reconnect.\"}}")
+2026-11-12T09:24:51.432160Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when Client(HttpRequest(HttpRequest("http/request failed: error sending request for url (https://coralworks.twomodo.com/mcp)")))
+2026-11-12T09:24:54.738486Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when Client(HttpRequest(HttpRequest("http/request failed: error sending request for url (https://coralworks.twomodo.com/mcp)")))
+codex
+ابتدا دستورالعمل‌های مخزن و فایل‌های گردش‌کار را می‌خوانم، سپس نسخه‌ها و تغییر ورودی‌های اکشن‌ها را با منابع رسمی بررسی می‌کنم. پس از اصلاح محدود فایل‌ها، `pnpm check` را اجرا می‌کنم.
+
+2026-11-12T09:24:58.609987Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when Client(HttpRequest(HttpRequest("http/request failed: error sending request for url (https://coralworks.twomodo.com/mcp)")))
+exec
+/bin/zsh -lc 'cat AGENTS.md docs/development-process.md' in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ succeeded in 0ms:
+# AGENTS.md
+
+Guidance for AI coding agents (and humans) working in this repository. Read it before changing code.
+
+## Product direction and implemented scope
+
+Read `docs/product/vision.md` and accepted `docs/adr/0019-specialized-mission-platform.md` for
+specialized mission planning. `AppPackage` and `AppPackageRevision` are separate from target
+`Application` E05. Package publications pin scenario Agent revisions; package missions pin a
+published revision and input values. See `docs/app-packages.md` for the API and executable boundary.
+Web capabilities bind to a catalog app that provides them (search app, built-in web page reader;
+`docs/web-tools.md`) or to a tool on a custom MCP server (`docs/mcp-runtime.md`). Target-free research
+Runs, source evidence, the package editor and package missions are in the panel
+(`docs/guides/first-research-run.md`). The source/report inspector shows sources as escaped text and
+HTML reports in a sandboxed iframe, keeps selection in the URL, and bounds replay content to the
+shown journal slice. The platform is also an MCP server for the owner's own AI
+agent (ADR-0022): `/mcp` with access tokens; every API route has a tool in
+`apps/server/src/http/mcp/operations.ts` or a stated exclusion, checked by `mcp.test.ts`. Task
+recipes for MCP clients live in `docs/recipes/` (prompts and resources); `recipes.test.ts` checks
+their examples against the tool inputs, so update a recipe when you change a contract it uses. Preserve the existing invariants and legacy Run snapshots.
+
+## What this product is
+
+coralWorks is a single-user admin panel for defining and running AI **Agents** that need a
+web browser to do their job. The user registers Agents, target **Applications** and **Missions**;
+a **Run** streams the agent's plan, tool calls and results into a chat, next to a live browser the
+user can take over at any time. Definitions: `docs/product/concept.fa.md` and
+`docs/product/glossary.md` (entity ids E01–E18). Use those names in code; do not invent synonyms.
+
+## Invariants (do not change without a new ADR approved by the owner)
+
+1. Every automated action belongs to a versioned Agent; a Run pins the Agent Revision it started with.
+2. The Run journal in PostgreSQL is the single source of truth for run state. Chat is rebuilt from it.
+3. One browser session in the pilot, with an explicit control owner (Agent or Human). While a human
+   holds control, agent browser tools are refused.
+4. Irreversible actions in a target app need an approval tied to that exact action or plan version.
+5. Secrets never enter chat text, prompts, logs or API responses.
+6. The model an Agent uses is explicit. No silent fallback to another model or provider.
+7. Chat shows decisions, tool calls and evidence, not raw model chain-of-thought.
+
+## Architecture rules (enforced by `pnpm check:arch`)
+
+- `packages/domain`: pure product rules. No imports from npm packages or Node APIs.
+- `packages/contracts`: Zod schemas shared by server and panel. Only `zod` and the domain.
+- `packages/ui`: design system (vendored shadcn/ui + shared product components). No API calls.
+- `apps/server`: Hono HTTP adapter in `src/http`, wiring only in `src/main.ts` (composition root).
+  External technology (AI SDK, Playwright, Drizzle, pg-boss) sits behind ports defined by the
+  application layer. Never import a vendor SDK from domain code.
+- External systems are reached through **Connectors** (ADR-0015): one port per category
+  (`ai-gateway`, `identity`, …) in the application layer, one adapter per protocol or service in
+  `apps/server/src/infrastructure/<category>/<adapter>`. A vendor or service name (LiteLLM, OpenRouter,
+  Authentik, …) appears only inside its adapter folder: never in domain, contracts, application, http,
+  env variable names, error messages, logs, journal events or panel text. Name adapters after the
+  protocol when it is generic (`openai-compatible`, `oidc`).
+- `apps/web`: `src/app` (shell, router, navigation), `src/features/<name>` (one folder per feature,
+  features never import each other), `src/lib` (api client and shared helpers).
+- The panel reaches the server only through `apps/web/src/lib/api-client.ts`, and every response is
+  parsed with a schema from `@coralworks/contracts`.
+
+Details and the reasoning: `docs/architecture.md`, decisions: `docs/adr/`.
+
+## Conventions
+
+- TypeScript strict everywhere; ESLint `strictTypeChecked`; zero warnings allowed.
+- Reuse before writing: check `packages/ui` and `packages/contracts` first. A component used by two
+  features moves to `packages/ui`.
+- UI follows the Vercel Web Interface Guidelines; style only with theme tokens from
+  `packages/ui/src/styles/theme.css`.
+- Tests next to the code (`*.test.ts`). Domain rules and adapters get tests; bug fixes get a test.
+- Keep vendored shadcn files close to upstream; put product changes in new components.
+- The panel is bilingual, English and Persian (ADR-0010). Every UI string goes through `t()` from
+  `apps/web/src/lib/i18n` with a Persian entry in `fa.ts`. Persian text lives only in `fa.ts`: server
+  code, contracts and catalog data send English, and the panel translates it with `t()` or
+  `translate()`. Never carry both languages side by side (no `{ en, fa }` objects, no Persian
+  literals elsewhere); a test in `translate.test.ts` enforces this. Use logical CSS (`ms-`, `pe-`, `start-`,
+  `text-start`), never `ml-`, `pr-`, `left-` or `text-left`.
+
+## Commands
+
+```sh
+pnpm install
+pnpm dev          # panel on :5173 (proxies /api), server on :8787
+pnpm check        # format, lint, architecture, typecheck, tests (CI runs all of them on main)
+pnpm build
+docker compose up --build
+```
+
+## Process
+
+- Tasks are GitHub issues; there is no other tracker. Take only an issue labeled `status:ready`,
+  deliver it as one pull request with `Closes #<issue>`, and follow `docs/development-process.md`
+  for planning, labels, review and parallel work. If an issue is unclear, ask on the issue instead
+  of guessing. An implementer never reviews its own pull request; the owner merges.
+- CI is in its development-stage setup (`.github/workflows/ci.yml`): a pull request checks only the
+  packages it affects and runs the browser tests only when the panel, shared packages or fixtures
+  change. Add the `e2e` label to a pull request to force them. Main runs everything.
+
+- Work follows `docs/roadmap.fa.md`. Each phase is accepted by its acceptance criteria.
+- A change to product meaning, an invariant or a layer rule needs an ADR in `docs/adr/` with status
+  `proposed`; it becomes `accepted` only after the owner approves it.
+
+## Git workflow
+
+- Work on a short-lived, focused branch named `<type>/<topic>`, where `<type>` is one of `feat`,
+  `fix`, `docs`, `refactor`, `test` or `chore` (for example `docs/phase-11-alignment`). Do not
+  create new `codex/` branches. Never commit or push to `main` and never merge a pull request;
+  only the owner merges, on GitHub. A Claude Code hook refuses these commands and CI flags any
+  commit on `main` that did not come from a merged pull request (`docs/development-process.md`).
+- Keep commits focused and use concise imperative English subjects, matching the existing history.
+- Push changes for review through a pull request; merging requires the owner's approval.
+- Do not create a Git worktree without the owner's explicit approval.
+- Stage only the intended changes; preserve unrelated local changes and runtime data.
+
+## Repository language
+
+- Use Persian for conversation with the owner.
+- A document's language follows the file: `.fa.md` files and other Persian documents are fully
+  Persian; English documents are fully English. Never mix English prose into a Persian file or
+  Persian prose into an English file.
+- Keep commit hashes, file paths, links, code identifiers, commands, and PR numbers in Latin script
+  in any document.
+- Use English for source comments, commit messages, and pull request titles, descriptions, and
+  review comments.
+- Keep identifiers and API names in English.
+- Localized UI strings and locale-specific test fixtures use their target language; Persian UI
+  strings live only in `fa.ts`. The panel continues to support English and Persian.
+# Development process
+
+How work is planned, taken, reviewed and merged when several AI coding agents and the owner work on
+the repository at the same time. `AGENTS.md` holds the rules for code; this document holds the rules
+for tasks.
+
+GitHub is the only task tracker. A task that is not a GitHub issue does not exist. Open issues and
+pull requests are tracked on the [coralWorks project board](https://github.com/orgs/twomodo/projects/2)
+(Backlog, Ready, In progress, In review, Done).
+
+## Roles
+
+| Role        | Who                                 | Does                                                                  |
+| ----------- | ----------------------------------- | --------------------------------------------------------------------- |
+| Owner       | The repository owner                | Approves phases, ADRs and acceptance; merges every pull request.      |
+| Planner     | The owner or the reviewing agent    | Turns a roadmap phase into ready issues.                              |
+| Implementer | Any coding agent or person          | Takes one ready issue and delivers one pull request.                  |
+| Reviewer    | An agent other than the implementer | Reviews the pull request against the issue, `AGENTS.md` and the ADRs. |
+
+An implementer never reviews or approves its own pull request.
+
+## Protecting main
+
+Branch protection is not available for this private repository on the current GitHub plan, so
+`main` is protected by rules and checks instead of by GitHub:
+
+- Agents never commit to `main`, push to `main` or merge pull requests. Only the owner merges, on
+  GitHub.
+- For Claude Code, the project hook `.claude/hooks/guard-main.mjs` refuses those commands. Other
+  agents follow the same rule from `AGENTS.md`; cloud agents push only to their own branches.
+- The `merged-via-pr` CI job fails on any push to `main` whose commit did not come from a merged
+  pull request, so a mistake is visible on the commit at once.
+- `.github/CODEOWNERS` takes effect only on a plan with branch protection; it records the intent.
+
+## Planning a phase
+
+1. The phase is in `docs/roadmap.fa.md` with acceptance criteria, and the owner has approved it.
+2. The phase gets a GitHub milestone with the same name.
+3. The planner splits the phase into issues with the **Task** template. Each issue is a vertical
+   slice the owner can check in the panel, small enough to review in one sitting.
+4. Shared contracts come first: a change to `packages/domain` or `packages/contracts` that several
+   tasks need is its own issue, and the dependent issues list it under **Depends on**.
+5. An issue gets `status:ready` only when its acceptance criteria, layers and test plan are filled in
+   and its dependencies are merged or explicitly ordered.
+
+## Labels
+
+| Label                 | Meaning                                                                     |
+| --------------------- | --------------------------------------------------------------------------- |
+| `status:needs-detail` | Not ready: criteria, scope or test plan is missing.                         |
+| `status:ready`        | Any implementer may take it.                                                |
+| `status:in-progress`  | Taken; the pull request or a comment names who is working on it.            |
+| `status:blocked`      | Waiting on another issue or a decision; the comment says which.             |
+| `needs-adr`           | Changes product meaning, an invariant or a layer rule; ADR first.           |
+| `needs-owner`         | Waiting on an owner decision.                                               |
+| `area:*`              | The main layer: `domain`, `contracts`, `server`, `web`, `ui`, `docs`, `ci`. |
+| `size:s`, `size:m`    | Rough size. A task larger than `size:m` is split before it is ready.        |
+| `e2e`                 | Forces the browser tests on a pull request (see CI).                        |
+
+Labels are the source of truth for an issue's state; nobody edits the board's Status by hand. The
+`Project board` workflow (`.github/workflows/project-board.yml`) moves each item:
+
+| Event                                                  | Status on the board |
+| ------------------------------------------------------ | ------------------- |
+| Issue without `status:ready` or `status:in-progress`   | Backlog             |
+| Issue labeled `status:ready`                           | Ready               |
+| Issue labeled `status:in-progress`                     | In progress         |
+| Pull request opened as draft, and the issues it closes | In progress         |
+| Pull request open for review, and the issues it closes | In review           |
+| Issue or pull request closed or merged                 | Done                |
+
+The workflow uses the `PROJECT_TOKEN` repository secret: a fine-grained token owned by the owner,
+with the `twomodo` organization's Projects permission (read and write) and read access to issues and
+pull requests of this repository. The project's built-in workflows stay off so the Status field has
+one writer.
+
+## Taking a task
+
+1. Take one issue with `status:ready`. Comment that you take it and set `status:in-progress`.
+2. Branch from the latest `main` as `<type>/<topic>` (see `AGENTS.md`).
+3. Do only what the issue asks. If the issue is wrong or incomplete, stop and comment on it instead
+   of guessing; the planner updates the issue.
+4. Open a pull request with the template, `Closes #<issue>` in the description, and the evidence for
+   each acceptance criterion. UI changes include a screenshot.
+
+## Review
+
+The reviewer checks, in this order:
+
+1. CI is green.
+2. Every acceptance criterion is met and proven by a test or by evidence in the pull request.
+3. Invariants, layer rules, i18n and the MCP coverage rule from `AGENTS.md` hold.
+4. The change works in the running panel for UI tasks.
+5. Code quality: correctness, reuse of `packages/ui` and `packages/contracts`, no dead code.
+
+Findings go to the pull request as review comments. The implementer fixes them on the same branch.
+When the reviewer has no open findings, the owner decides and merges.
+
+## Working in parallel
+
+- Run only as many implementers at once as the reviews and the owner can absorb.
+- Two tasks run in parallel only when their files do not overlap. Known conflict points:
+  - `apps/web/src/lib/i18n/fa.ts`: append entries; resolve conflicts by keeping both sides.
+  - `apps/server/src/http/mcp/operations.ts`: one tool per route; keep both sides.
+  - `apps/server/drizzle/`: migrations are numbered in order. Two tasks that add a migration never
+    run in parallel; the issue states the order.
+- Each implementer works in its own checkout: a cloud agent's sandbox or a separate clone. A local
+  Git worktree needs the owner's approval (see `AGENTS.md`).
+- Rebase on `main` before asking for review when `main` has moved.
+
+## Accepting a phase
+
+A phase is accepted when its milestone has no open issues and the owner has recorded acceptance in
+`docs/acceptance/` and in the roadmap status table, as in earlier phases.
+
+exec
+/bin/zsh -lc "rg -n 'coralWorks|workflow|Node.js 20' /Users/ali/.codex/memories/MEMORY.md" in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ succeeded in 269ms:
+66:# Task Group: coralWorks — source-verified architecture, retrieval gaps, and Mermaid diagrams
+68:scope: Inspect actual coralWorks source before making architecture claims; distinguish the implemented web-research/evidence pipeline from a proposed Context Engine, Search Orchestrator, and internal retrieval system.
+69:applies_to: cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks; reuse_rule=the source map and architectural boundaries apply to this checkout at the inspected revision; implementation, dependencies, tests, and performance must be rechecked before change or deployment claims.
+75:- rollout_summaries/2026-11-08T11-26-54-IazQ-coralworks_architecture_gap_analysis_and_mermaid_diagram.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/11/08/rollout-2026-11-08T14-56-57-01a1bae9-4e70-7dd3-bd25-af8366cb08b6.jsonl, updated_at=2026-11-08T12:26:38+00:00, thread_id=01a1bae9-4e70-7dd3-bd25-af8366cb08b6, source inspection at `main` commit `31abaad`)
+79:- coralWorks, RunEngine, web_search, web_read, SearXNG, evidence.captured, run-report.ts, PostgreSQL 17, PGlite, pgvector, BGE-M3, bge-reranker-v2-m3, RRF, Search Orchestrator, Context Engine, retrieval cache
+81:## Task 2: Draw current and proposed coralWorks architecture inline, successful
+85:- rollout_summaries/2026-11-08T11-26-54-IazQ-coralworks_architecture_gap_analysis_and_mermaid_diagram.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/11/08/rollout-2026-11-08T14-56-57-01a1bae9-4e70-7dd3-bd25-af8366cb08b6.jsonl, updated_at=2026-11-08T12:26:38+00:00, thread_id=01a1bae9-4e70-7dd3-bd25-af8366cb08b6, inline Mermaid diagrams)
+93:- when analyzing this project, the user emphasized the name is exactly “`coralWorks` با c کوچک” and asked for information from source -> verify repository identity and inspect code before relying on prior architectural descriptions. [Task 1]
+99:- The current implementation is a target-free web-research/evidence workflow, not an internal knowledge base or enterprise retrieval engine: `RunEngine` snapshots package/Agent/input/tool grants; the Agent uses `web_search` for leads and `web_read` for selected pages; successful reads become artifacts and emit `evidence.captured`. [Task 1]
+164:# Task Group: coralWorks — Paperclip status, Dokploy Local runtime, and documentation approval
+166:scope: Read-only Paperclip/coralWorks status, remote deployment and Local agent acceptance, and separately authorized documentation work.
+167:applies_to: cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks; reuse_rule=workflows and authorization boundaries are reusable; deployments, task status, versions, and acceptance must be rechecked.
+169:## Task 1: Review Paperclip and coralWorks status, successful
+173:- rollout_summaries/2026-11-08T07-03-45-LYY2-paperclip_coralworks_status_review.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/11/08/rollout-2026-11-08T10-33-45-01a1b9f8-63a0-7da1-b185-1a9159a2dd52.jsonl, updated_at=2026-11-08T07:06:49+00:00, thread_id=01a1b9f8-63a0-7da1-b185-1a9159a2dd52)
+177:- Paperclip, coralWorks, COR-10, COR-25, COR-30, COR-31, COR-32, acceptance, run journal, GitHub MCP, 31abaadc
+183:- rollout_summaries/2026-11-03T18-41-15-QhBZ-dokploy_paperclip_local_migration_cor3_docs_pr.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/11/04/rollout-2026-11-04T12-03-52-01a1a2b7-2c4b-7623-937c-f8631ced24d7_01a1a5b1-7561-7b70-b1a1-1cd98d2c5cca.jsonl, updated_at=2026-11-04T18:39:50+00:00, thread_id=01a1a2b7-2c4b-7623-937c-f8631ced24d7)
+193:- rollout_summaries/2026-11-03T18-41-15-QhBZ-dokploy_paperclip_local_migration_cor3_docs_pr.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/11/04/rollout-2026-11-04T12-03-52-01a1a2b7-2c4b-7623-937c-f8631ced24d7_01a1a5b1-7561-7b70-b1a1-1cd98d2c5cca.jsonl, updated_at=2026-11-04T18:39:50+00:00, thread_id=01a1a2b7-2c4b-7623-937c-f8631ced24d7)
+207:- For status, combine Paperclip MCP tasks/agents/approvals, coralWorks health/dashboard/run journals and artifacts, Dokploy deployment records, and GitHub MCP commits/CI. Local checkout can be stale or on a feature branch. On 2026-11-08 production commit `31abaadc` had successful deployment and CI, but live SSE reconnect and owner acceptance were not verified; COR-10 acceptance remained pending. Recheck statuses. [Task 1]
+209:- Paperclip ran on Dokploy with `paperclip` and `postgres`; actual Git root was `/paperclip/workspaces/coralWorks/repo`. Standard Local acceptance verified managed instructions, GitHub, runtime MCP and task API. Prove managed file-sync persistence by reading a previous run's marker from a new run's current AGENT_HOME after a controlled restart, not from one run alone. Operations record: COR-5 `local-runtime-operations`. [Task 2]
+220:# Task Group: coralWorks — Dokploy/Cloudflare production deployment and isolated local runtime
+222:scope: Operate the coralWorks checkout safely across a loopback-only local runtime, Dokploy deployment, Cloudflare proxy/TLS, and shared AI-gateway handoff; distinguish deployed service health from AI inference and full product acceptance.
+223:applies_to: cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks; reuse_rule=local launcher behavior, configuration relationships, and the deploy/validation sequence are reusable for this checkout; deployment IDs, domains, Cloudflare CIDRs, credential state, remote branch contents, and live health must be rechecked.
+229:- rollout_summaries/2026-10-30T15-34-24-NSlO-coralworks_audit_isolated_local_setup_dokploy_mcp.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/10/30/rollout-2026-10-30T19-04-24-01a18d72-a9bb-7463-98cf-d1ced2530078.jsonl, updated_at=2026-10-31T06:49:18+00:00, thread_id=01a18d72-a9bb-7463-98cf-d1ced2530078, CI/local browser passed; connector/inference intentionally left to owner)
+233:- coralWorks, pnpm dev:local, PGlite, ENOENT, apps/server/data/pglite, Dokploy MCP, LiteLLM, coralos-workspace-chat-v1, PR #5, Playwright
+235:## Task 2: Deploy coralWorks through Dokploy behind Cloudflare, successful
+239:- rollout_summaries/2026-10-31T05-42-51-Es3I-coralworks_dokploy_cloudflare_deploy.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/10/31/rollout-2026-10-31T09-12-51-01a1907b-7121-78a3-b534-f3e600931c16.jsonl, updated_at=2026-10-31T06:28:35+00:00, thread_id=01a1907b-7121-78a3-b534-f3e600931c16, deployed and public health verified)
+243:- coralWorks, Dokploy, @dokploy/mcp, Cloudflare, coralworks.twomodo.com, Full strict, Let’s Encrypt, ACME, NXDOMAIN, CLIENT_ADDRESS_HEADER, TRUSTED_PROXY_RANGES, autoDeploy, PostgreSQL 17
+254:- `AGENTS.md` is authoritative. Current coralWorks is a single-user browser-capable AI agent panel; ADR-0019 is `proposed`, so its specialized mission-platform vision is planning material, not shipped behavior. Preserve version-pinned Agents/Runs, journal-backed state, one browser with explicit control ownership, irreversible-action approval, secret redaction, explicit model selection, and evidence-based chat. `pnpm check` is the standard gate; CI also runs build and Playwright E2E. [Task 1]
+268:# Task Group: coralWorks — independent repository copy, comprehensive rename, and Persian product vision
+270:scope: Create an isolated coralWorks derivative from Agent Browser Console, verify a comprehensive rename without touching the source, and use the Persian vision/ADR as planning context rather than implementation proof.
+271:applies_to: cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks; reuse_rule=the source/copy separation, rename coverage, commands, and planning-document sequence are reusable for this checkout; domain availability, source commit, installed browser path, and implementation status must be rechecked.
+273:## Task 1: Check coralWorks domain availability, successful
+281:- coralWorks, coralworks.com, coralworks.ai, RDAP, WHOIS, GoDaddy, DOMAIN NOT FOUND
+283:## Task 2: Create and verify an independent comprehensive coralWorks rename, successful
+291:- agent-browser-console, coralWorks, @abc, @coralworks, abc_, coralworks_, pnpm check, pnpm build, chromium_headless_shell-1248
+293:## Task 3: Write the coralWorks future-platform vision and ADR, successful
+311:- The copy is `/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks`; it retained Git history but has no remote. `.env` and runtime data were intentionally excluded, so start its settings from `.env.example`. Rename all `@abc/*`, `abc_*`, user-visible text, and isolated Compose database/session/language/storage identifiers. [Task 2]
+321:# Task Group: coralWorks — MCP registration, MCP-only lookup, and read-only inventory
+323:scope: Register and validate the coralWorks Streamable HTTP MCP, honor MCP-only data constraints, and interpret its read-oriented inventory without confusing point-in-time health with mission execution.
+324:applies_to: cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks and cwd=/Volumes/AF-VT-1TB/Developer/Codex/2026-11-01/coralworks-api-key; reuse_rule=the authentication, discovery, and read-only verification sequence is reusable; token validity, available tools, inventories, and health are time-specific and must be queried again.
+326:## Task 1: Register coralWorks in global Codex and verify live access, partial
+330:- rollout_summaries/2026-11-01T10-03-34-AUpP-coralworks_codex_mcp_registration_403_verification.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/11/01/rollout-2026-11-01T13-33-34-01a19690-7f98-7b13-ac23-441a5fa4e0c1.jsonl, updated_at=2026-11-01T10:04:19+00:00, thread_id=01a19690-7f98-7b13-ac23-441a5fa4e0c1, registration succeeded; live initialize returned 403)
+341:- rollout_summaries/2026-11-01T10-07-37-qJ8Q-coralworks_mcp_audit_and_mission_count_blocked.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/11/01/rollout-2026-11-01T13-37-37-01a19694-32d2-78f0-b5d3-3176b4ee57d8.jsonl, updated_at=2026-11-01T10:10:30+00:00, thread_id=01a19694-32d2-78f0-b5d3-3176b4ee57d8, source audit; count not available in that session)
+345:- coralWorks, MCP-only, list_missions, tool-discovery, list_mcp_resources, list_mcp_resource_templates, unavailable-source
+359:- when the user said «فقط از طریق mcp coralworks باید انجام بشه» and “using mcp server only” -> use a connected live coralWorks MCP for real data; do not substitute shell, direct API, curl, UI, local files, or inference. If it is unavailable, report the blocker and stop. [Task 2]
+373:- Do not turn a missing coralWorks MCP, resource, or `list_missions` tool into a fallback API/curl lookup. Confirm the tool, execute it, and inspect its payload before reporting a count. [Task 2]
+811:# Task Group: coralOS — shared-agent architecture, guarded knowledge workflow, and secure X streaming
+816:## Task 1: Approve shared agents and a guarded research-to-knowledge workflow, successful
+985:scope: Continue or validate the initial coralOS Workspace-chat implementation: repository baseline, resumable SSE invalidation, constrained interactive responses rendered with native Ant/XCard, and the separate knowledge-release workflow.
+1173:applies_to: cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralOS; reuse_rule=architecture constraints and the local workflow are reusable within coralOS; gateway state, billing, model aliases, endpoints, credentials, tunnel reachability, and publication state must be rechecked.
+1442:- The inspected Pets workflow requires image generation for visual assets, deterministic bundled assembly and QA scripts, Library-preserved artifacts, v2 atlas validation, semantic-direction checks, final quality `ok: true`, then upload/create/select verification. An attachment is an identity reference, not a valid sprite sheet. [Task 1]
+1574:- CoralBlueprint is a private specialist-to-client workflow platform: a specialist creates a Workspace, authors/publishes a Blueprint Version and Product, invites a client into an Engagement, receives a Submission, gets an AI-assisted draft, then reviews/publishes the final Artifact. It is not a marketplace or generic form builder. [Task 1]
+1576:- The accepted conceptual framing is a specialist workshop where methods, knowledge, clients, and agents connect in a clear workflow. The Notion destinations (Workbench, Projects, Cases, Clients, Design Library, Knowledge, Connections & Plugins) remain design reference, not proof of shipped functionality. [Task 1]
+1834:# Task Group: coralWorks — research packages, report-evidence validation, and desktop PR workflow
+1837:applies_to: cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks; reuse_rule=package/report contracts, validation gates, and desktop PR patterns are reusable in this checkout; package/mission IDs, PR/CI state, model availability, and live data must be rechecked.
+1843:- rollout_summaries/2026-11-01T14-32-55-tT33-coralworks_research_run_and_desktop_pr_review.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/11/01/rollout-2026-11-01T18-02-55-01a19787-1773-7820-bee1-d8c946e235b1.jsonl, updated_at=2026-11-02T06:35:43+00:00, thread_id=01a19787-1773-7820-bee1-d8c946e235b1, package published; run exposed validator mismatch)
+1847:- coralWorks, app-package, research-run, web.search, web.read, calculate, requiredEvidence, web_read, url-evidence, run-report.ts, MAX_REPORT_ATTEMPTS, LiteLLM
+1853:- rollout_summaries/2026-11-02T05-41-51-DYsJ-coralworks_report_evidence_validation_pr_review.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/11/02/rollout-2026-11-02T09-11-51-01a19ac7-4046-7282-bac7-72872d7c4add.jsonl, updated_at=2026-11-02T06:41:27+00:00, thread_id=01a19ac7-4046-7282-bac7-72872d7c4add, PR #26 open; targeted checks and local pnpm check passed)
+1857:- coralWorks, run-report, web_read, url-evidence, requiredEvidence, AppPackageService, validatePublication, failureKind, invalid_input, sourceProblems, run-prompt.ts, PR #26, pnpm check
+1863:- rollout_summaries/2026-11-01T14-32-55-tT33-coralworks_research_run_and_desktop_pr_review.md (cwd=/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks, rollout_path=/Users/ali/.codex/sessions/2026/11/01/rollout-2026-11-01T18-02-55-01a19787-1773-7820-bee1-d8c946e235b1.jsonl, updated_at=2026-11-02T06:35:43+00:00, thread_id=01a19787-1773-7820-bee1-d8c946e235b1, PR #25 local validation passed; final remote CI state unverified)
+1867:- coralWorks, PR #25, staticData.fullHeightWorkspace, ?request=, #request-, scrollIntoView, desktop-only, Persian, ADR-0013-dashboard-health-audit.fa.md
+1878:- A coralWorks package is reusable workflow; subject-specific work is a separate mission with pinned inputs/revision. Target-free research packages use `web.search`, `web.read`, and `calculate`, omit browser capability, and must explicitly allow the agent every bound tool connection before publication. [Task 1]
+
+exec
+/bin/zsh -lc 'git status --short; cat .github/workflows/ci.yml .github/workflows/project-board.yml' in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ succeeded in 0ms:
+name: CI
+
+# Development-stage CI: fast feedback on pull requests, everything on main.
+# - A pull request that only touches Markdown or docs/ skips the checks.
+# - Typecheck, tests and build run only for packages the pull request affects, unless it changes
+#   a shared root file (tsconfig, lockfile, workflow, …), which turbo does not count as affecting.
+# - Browser tests (e2e) run on a pull request only when the panel, shared packages or fixtures
+#   change, or when the pull request has the `e2e` label. Every push to main runs all of them.
+# Once the product is stable, run every check on every pull request again.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      e2e: ${{ steps.diff.outputs.e2e }}
+      scope: ${{ steps.diff.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          E2E_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'e2e') }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+            echo "scope=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE"...HEAD)
+          printf '%s\n' "$files"
+          code=false
+          e2e=$E2E_LABEL
+          scope=--affected
+          if printf '%s\n' "$files" | grep -qvE '(\.md$|^docs/|^LICENSE)'; then code=true; fi
+          if printf '%s\n' "$files" | grep -qE '^(apps/web/|packages/|fixtures/|pnpm-lock\.yaml$|\.github/)'; then
+            e2e=true
+          fi
+          if printf '%s\n' "$files" | grep -qvE '^(apps/|packages/|fixtures/|docs/)|\.md$'; then
+            scope=
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    env:
+      # "--affected": only the packages the pull request changes (turbo compares with its base).
+      AFFECTED: ${{ needs.changes.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .turbo/cache
+            node_modules/.cache/eslint
+          key: checks-${{ runner.os }}-${{ github.sha }}
+          restore-keys: checks-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Format
+        run: pnpm format:check
+      - name: Lint
+        run: pnpm lint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/
+      - name: Architecture boundaries
+        run: pnpm check:arch
+      - name: Typecheck
+        run: pnpm typecheck $AFFECTED --cache-dir=.turbo/cache
+      # Server tests drive a real Chromium.
+      - name: Install Chromium
+        run: pnpm --filter @coralworks/web exec playwright install --with-deps chromium
+      - name: Test
+        run: pnpm test $AFFECTED --cache-dir=.turbo/cache
+      - name: Build
+        run: pnpm build $AFFECTED --cache-dir=.turbo/cache
+
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The live-browser e2e needs a virtual display and VNC.
+      - name: Install Chromium, Xvfb and x11vnc
+        run: |
+          pnpm --filter @coralworks/web exec playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends xvfb x11vnc
+      - name: Browser tests (e2e)
+        run: pnpm --filter @coralworks/web e2e
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          retention-days: 7
+
+  # Branch protection is not available for this private repository on the current plan, so a
+  # change that reaches main without a merged pull request is reported here instead of blocked.
+  merged-via-pr:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          prs=$(gh api "repos/${{ github.repository }}/commits/$SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null) | .number] | join(",")')
+          if [ -z "$prs" ]; then
+            echo "::error::$SHA reached main without a merged pull request. See docs/development-process.md."
+            exit 1
+          fi
+          echo "$SHA came from pull request #$prs"
+name: Project board
+
+# Keeps the project board in step with issue labels and pull request state
+# (docs/development-process.md). The built-in project workflows stay off so that this is the
+# only writer of the Status field.
+
+on:
+  issues:
+    types: [opened, reopened, closed, labeled, unlabeled]
+  pull_request:
+    types: [opened, reopened, closed, ready_for_review, converted_to_draft]
+
+concurrency:
+  group: project-board-${{ github.event.issue.number || github.event.pull_request.number }}
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      OWNER: twomodo
+      PROJECT: "2"
+    steps:
+      - if: env.GH_TOKEN == ''
+        run: echo "::warning::PROJECT_TOKEN is not set; the project board was not updated."
+      - if: env.GH_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - if: env.GH_TOKEN != ''
+        run: bash .github/scripts/project-board.sh
+
+web search: 
+web search: https://github.com/actions/checkout/releases
+exec
+/bin/zsh -lc 'rg --files .github/workflows; cat package.json .nvmrc; test -d node_modules && echo dependencies-present' in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ succeeded in 0ms:
+.github/workflows/project-board.yml
+.github/workflows/ci.yml
+{
+  "name": "coralworks",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:local": "node scripts/dev-local.mjs",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:arch": "depcruise apps packages fixtures --config .dependency-cruiser.cjs && node scripts/check-vendor-names.mjs",
+    "check": "pnpm format:check && pnpm lint && pnpm check:arch && pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.5",
+    "dependency-cruiser": "18.7.0",
+    "eslint": "10.13.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.13.0",
+    "prettier": "3.9.10",
+    "turbo": "2.11.10",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1",
+    "vitest": "5.0.5"
+  }
+}
+22
+dependencies-present
+
+web search: 
+web search: https://raw.githubusercontent.com/actions/checkout/v7/action.yml
+web search: 
+web search: 
+codex
+نسخه‌های جدیدتر از نسل نخست مهاجرت به Node.js 24 نیز منتشر شده‌اند؛ بنابراین آخرین نسخهٔ اصلی هر اکشن را بررسی می‌کنم. ورودی‌های کش و نسخهٔ Node.js پروژه باید با رفتار فعلی حفظ شوند.
+
+web search: 
+web search: https://raw.githubusercontent.com/actions/checkout/v7/README.md
+web search: 
+web search: https://raw.githubusercontent.com/actions/cache/v6/action.yml
+exec
+/bin/zsh -lc 'git branch --show-current; rg --files -g AGENTS.md .github; pnpm --version; node --version' in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ succeeded in 423ms:
+10.28.0
+v26.13.0
+
+exec
+/bin/zsh -lc "python3 - <<'PY'
+from pathlib import Path
+versions = {'actions/checkout@v4': 'actions/checkout@v7', 'pnpm/action-setup@v4': 'pnpm/action-setup@v6', 'actions/setup-node@v4': 'actions/setup-node@v7', 'actions/cache@v4': 'actions/cache@v6', 'actions/upload-artifact@v4': 'actions/upload-artifact@v7'}
+for name in ('ci.yml', 'project-board.yml'):
+    path = Path('.github/workflows') / name
+    content = path.read_text()
+    for old, new in versions.items():
+        content = content.replace(old, new)
+    path.write_text(content)
+PY" in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ succeeded in 0ms:
+exec
+/bin/zsh -lc 'pnpm check' in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+exec
+/bin/zsh -lc "git diff --check; git diff -- .github/workflows; python3 - <<'PY'
+import re, subprocess
+from pathlib import Path
+expected = {'actions/checkout': 'v7', 'actions/setup-node': 'v7', 'actions/cache': 'v6', 'actions/upload-artifact': 'v7', 'pnpm/action-setup': 'v6'}
+count = 0
+for path in sorted(Path('.github/workflows').glob('*.yml')):
+    current = path.read_text()
+    original = subprocess.check_output(['git', 'show', 'HEAD:' + str(path)], text=True)
+    normalize = lambda text: re.sub(r'((?:actions/[\\w-]+|pnpm/action-setup)@)v\\d+', r'\\1VERSION', text)
+    assert normalize(current) == normalize(original), path
+    for action, version in re.findall(r'uses: ((?:actions/[\\w-]+|pnpm/action-setup))@(v\\d+)', current):
+        assert expected[action] == version, (path, action, version)
+        count += 1
+print(f'Checked {count} action references; only major version references changed.')
+PY" in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ succeeded in 142ms:
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 57fdf4c..a032f61 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -26,7 +26,7 @@ jobs:
+       e2e: ${{ steps.diff.outputs.e2e }}
+       scope: ${{ steps.diff.outputs.scope }}
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+         with:
+           fetch-depth: 0
+       - id: diff
+@@ -65,15 +65,15 @@ jobs:
+       # "--affected": only the packages the pull request changes (turbo compares with its base).
+       AFFECTED: ${{ needs.changes.outputs.scope }}
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+         with:
+           fetch-depth: 0
+-      - uses: pnpm/action-setup@v4
+-      - uses: actions/setup-node@v4
++      - uses: pnpm/action-setup@v6
++      - uses: actions/setup-node@v7
+         with:
+           node-version-file: .nvmrc
+           cache: pnpm
+-      - uses: actions/cache@v4
++      - uses: actions/cache@v6
+         with:
+           path: |
+             .turbo/cache
+@@ -102,9 +102,9 @@ jobs:
+     if: needs.changes.outputs.e2e == 'true'
+     runs-on: ubuntu-latest
+     steps:
+-      - uses: actions/checkout@v4
+-      - uses: pnpm/action-setup@v4
+-      - uses: actions/setup-node@v4
++      - uses: actions/checkout@v7
++      - uses: pnpm/action-setup@v6
++      - uses: actions/setup-node@v7
+         with:
+           node-version-file: .nvmrc
+           cache: pnpm
+@@ -118,7 +118,7 @@ jobs:
+         run: pnpm --filter @coralworks/web e2e
+       - name: Upload Playwright report
+         if: failure()
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@v7
+         with:
+           name: playwright-report
+           path: apps/web/playwright-report
+diff --git a/.github/workflows/project-board.yml b/.github/workflows/project-board.yml
+index 11d5c30..9628f2c 100644
+--- a/.github/workflows/project-board.yml
++++ b/.github/workflows/project-board.yml
+@@ -27,7 +27,7 @@ jobs:
+       - if: env.GH_TOKEN == ''
+         run: echo "::warning::PROJECT_TOKEN is not set; the project board was not updated."
+       - if: env.GH_TOKEN != ''
+-        uses: actions/checkout@v4
++        uses: actions/checkout@v7
+         with:
+           sparse-checkout: .github/scripts
+       - if: env.GH_TOKEN != ''
+Checked 10 action references; only major version references changed.
+
+codex
+هر ۱۰ ارجاع اکشن در دو فایل به نسخه‌های دارای `node24` ارتقا یافت. بررسی یادداشت‌های انتشار نشان داد ورودی‌های فعلی نیازی به تغییر ندارند؛ مقایسهٔ فایل‌ها نیز تأیید کرد فقط شمارهٔ نسخه‌ها عوض شده است. بررسی قالب‌بندی موفق بود و `pnpm check` همچنان در حال اجراست.
+
+codex
+بررسی‌های قالب‌بندی، lint، مرزهای معماری و نوع‌ها همگی موفق بودند. آزمون‌ها هنوز در حال اجرا هستند و تاکنون خطایی گزارش نشده است؛ تأیید حذف هشدار Node.js 20 در اجرای واقعی GitHub Actions پس از ایجاد درخواست ادغام انجام می‌شود.
+
+exec
+/bin/zsh -lc "sed -n '1,100p' apps/server/src/infrastructure/tools/web-reader/web-reader.test.ts; sed -n '1,90p' apps/server/src/http/routes/web-search-apps.test.ts; cat apps/server/vitest.config.ts" in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ succeeded in 9ms:
+import type { IncomingMessage, Server, ServerResponse } from "node:http"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
+import { gzipSync } from "node:zlib"
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+
+import { RemoteToolUnavailableError, ValidationError } from "../../../application/errors"
+import { readPage, webReaderApp } from "./app"
+import { toolCatalogApps } from "../catalog"
+import { MAX_PAGE_BYTES, isPublicAddress, retryDelay, fetchPage } from "./fetch-page"
+
+const article = `<!doctype html><html><head><title>Coral reefs</title><script>steal()</script></head>
+<body><nav>Home · About</nav><article><h1>Coral reefs</h1>
+<p>Coral reefs cover less than one percent of the ocean floor.</p>
+<p>They support about a quarter of all marine species.<br>Most grow in warm, shallow water.</p>
+</article><footer>© Lab</footer></body></html>`
+
+let server: Server
+let base = ""
+const routes = new Map<string, (req: IncomingMessage, res: ServerResponse) => void>()
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    const path = req.url ?? "/"
+    const route = routes.get(path)
+    if (route !== undefined) {
+      route(req, res)
+    } else if (path === "/article") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-encoding": "gzip" })
+      res.end(gzipSync(article))
+    } else if (path === "/plain") {
+      res.writeHead(200, { "content-type": "text/plain" })
+      res.end("Line one\n\n\n\nLine   two")
+    } else if (path === "/moved") {
+      res.writeHead(302, { location: "/article" })
+      res.end()
+    } else if (path === "/loop") {
+      res.writeHead(302, { location: "/loop" })
+      res.end()
+    } else if (path === "/to-private") {
+      res.writeHead(302, { location: "http://10.0.0.5/secret" })
+      res.end()
+    } else if (path === "/huge") {
+      res.writeHead(200, { "content-type": "text/html" })
+      res.end("x".repeat(MAX_PAGE_BYTES + 1))
+    } else if (path === "/image") {
+      res.writeHead(200, { "content-type": "image/png" })
+      res.end("png")
+    } else {
+      res.writeHead(404, { "content-type": "text/html" })
+      res.end("<p>Not found</p>")
+    }
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`
+})
+
+afterAll(() => {
+  server.close()
+})
+
+const local = { allowedHosts: ["127.0.0.1"] }
+const read = (url: string, stored: Record<string, unknown> = local) =>
+  readPage(stored, url, AbortSignal.timeout(5000))
+
+describe("web page reader", () => {
+  it("keeps the main text of a page, without scripts, and the address after redirects", async () => {
+    const page = await read(`${base}/moved`)
+    expect(page.title).toBe("Coral reefs")
+    expect(page.url).toBe(`${base}/article`)
+    expect(page.text).toContain("Coral reefs cover less than one percent of the ocean floor.")
+    expect(page.text).toContain("marine species.\nMost grow")
+    expect(page.text).not.toContain("steal")
+  })
+
+  it("reads plain text and tidies its blank lines", async () => {
+    expect(await read(`${base}/plain`)).toEqual({
+      title: "127.0.0.1",
+      url: `${base}/plain`,
+      text: "Line one\n\nLine two",
+    })
+  })
+
+  it("refuses private, loopback and reserved addresses unless the host is allowed", async () => {
+    for (const address of [
+      "127.0.0.1",
+      "10.1.2.3",
+      "172.16.0.1",
+      "192.168.1.1",
+      "169.254.169.254",
+      "100.64.0.1",
+      "0.0.0.0",
+      "224.0.0.1",
+      "::1",
+      "fd00::1",
+      "fe80::1",
+      "::ffff:127.0.0.1",
+      "::ffff:7f00:1",
+      "64:ff9b::a00:1",
+import type { Server } from "node:http"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import {
+  agent,
+  appPackage,
+  capabilityTryResult,
+  journalEntryList,
+  mission,
+  run,
+  runDetail,
+  toolCatalog,
+  toolConnection,
+} from "@coralworks/contracts"
+import type { ToolCall } from "@coralworks/domain"
+
+import { FakeBrowserDriver } from "../../application/fake-browser-driver"
+import { ScriptedExecutor } from "../../application/runs/scripted-executor"
+import { createTestApp } from "../test-app"
+import type { TestApp } from "../test-app"
+
+// Catalog apps that provide web.search and web.read themselves (ADR-0021), against a local
+// search server and pages.
+let t: TestApp
+let server: Server
+let base = ""
+const executor = new ScriptedExecutor()
+let sequence = 0
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost")
+    if (url.pathname === "/search" && url.searchParams.get("format") === "json") {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(
+        JSON.stringify({
+          results:
+            url.searchParams.get("q") === "nothing"
+              ? []
+              : [
+                  { title: "Sky facts", url: `${base}/pages/sky`, content: "Why the sky is blue" },
+                  { title: "Gone", url: `${base}/pages/gone`, content: "A page that moved" },
+                ],
+        }),
+      )
+    } else if (url.pathname === "/search") {
+      res.writeHead(403)
+      res.end()
+    } else if (url.pathname === "/pages/sky") {
+      res.writeHead(200, { "content-type": "text/html" })
+      res.end("<html><head><title>Sky facts</title></head><body><p>The sky is blue.</p></body>")
+    } else {
+      res.writeHead(404, { "content-type": "text/html" })
+      res.end("<p>Not found</p>")
+    }
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`
+  t = await createTestApp({ browserDriver: new FakeBrowserDriver(), executor })
+})
+
+afterAll(async () => {
+  await t.runEngine.idle()
+  await t.database.close()
+  server.close()
+})
+
+async function send(method: string, path: string, body?: unknown) {
+  return t.app.request(path, {
+    method,
+    headers: { "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+}
+
+async function connect(app: string, config: Record<string, unknown>) {
+  sequence++
+  const response = await send("POST", "/api/tool-connections", {
+    app,
+    name: `${app} ${String(sequence)}`,
+    config,
+  })
+  expect(response.status).toBe(201)
+  return toolConnection.parse(await response.json())
+}
+
+async function publishResearch(
+  tools: string[],
+import { defineConfig } from "vitest/config"
+
+export default defineConfig({
+  test: {
+    // Several test files each start an in-memory Postgres (PGlite); startup is slow when they
+    // run in parallel on small CI machines.
+    hookTimeout: 60_000,
+    testTimeout: 20_000,
+  },
+})
+
+ exited 1 in 212470ms:
+
+> coralworks@ check /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+> pnpm format:check && pnpm lint && pnpm check:arch && pnpm typecheck && pnpm test
+
+
+> coralworks@ format:check /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+> prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+> coralworks@ lint /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+> eslint . --max-warnings 0
+
+
+> coralworks@ check:arch /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+> depcruise apps packages fixtures --config .dependency-cruiser.cjs && node scripts/check-vendor-names.mjs
+
+
+✔ no dependency violations found (454 modules, 1852 dependencies cruised)
+
+✔ no vendor names outside adapters (438 files checked)
+
+> coralworks@ typecheck /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+> turbo run typecheck
+
+
+   • turbo 2.11.10
+   • Packages in scope: @coralworks/conduit, @coralworks/contracts, @coralworks/domain, @coralworks/lab-app, @coralworks/search-lab, @coralworks/server, @coralworks/ui, @coralworks/web
+   • Running typecheck in 8 packages
+   • Remote caching disabled
+
+@coralworks/domain:typecheck: cache miss, executing 8378f7ba7464b767
+@coralworks/search-lab:typecheck: cache miss, executing cbfa8716fab617bf
+@coralworks/conduit:typecheck: cache miss, executing c3ff077e755f448d
+@coralworks/lab-app:typecheck: cache miss, executing bed40dae41d2a7bf
+@coralworks/ui:typecheck: cache miss, executing 3c02bd1492535558
+@coralworks/lab-app:typecheck: 
+@coralworks/lab-app:typecheck: > @coralworks/lab-app@0.0.0 typecheck /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/fixtures/lab-app
+@coralworks/lab-app:typecheck: > tsc -p tsconfig.json
+@coralworks/lab-app:typecheck: 
+@coralworks/ui:typecheck: 
+@coralworks/ui:typecheck: > @coralworks/ui@0.0.0 typecheck /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/packages/ui
+@coralworks/ui:typecheck: > tsc -p tsconfig.json
+@coralworks/ui:typecheck: 
+@coralworks/search-lab:typecheck: 
+@coralworks/search-lab:typecheck: > @coralworks/search-lab@0.0.0 typecheck /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/fixtures/search-lab
+@coralworks/search-lab:typecheck: > tsc -p tsconfig.json
+@coralworks/search-lab:typecheck: 
+@coralworks/conduit:typecheck: 
+@coralworks/conduit:typecheck: > @coralworks/conduit@0.0.0 typecheck /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/fixtures/conduit
+@coralworks/conduit:typecheck: > tsc -p tsconfig.json
+@coralworks/conduit:typecheck: 
+@coralworks/domain:typecheck: 
+@coralworks/domain:typecheck: > @coralworks/domain@0.0.0 typecheck /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/packages/domain
+@coralworks/domain:typecheck: > tsc -p tsconfig.json
+@coralworks/domain:typecheck: 
+@coralworks/contracts:typecheck: cache miss, executing f04e353d79dadf9e
+@coralworks/contracts:typecheck: 
+@coralworks/contracts:typecheck: > @coralworks/contracts@0.0.0 typecheck /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/packages/contracts
+@coralworks/contracts:typecheck: > tsc -p tsconfig.json
+@coralworks/contracts:typecheck: 
+@coralworks/server:typecheck: cache miss, executing d95b52a478d2ebae
+@coralworks/web:typecheck: cache miss, executing 370a5cd71ebb813b
+@coralworks/server:typecheck: 
+@coralworks/server:typecheck: > @coralworks/server@0.0.0 typecheck /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/apps/server
+@coralworks/server:typecheck: > tsc -p tsconfig.json
+@coralworks/server:typecheck: 
+@coralworks/web:typecheck: 
+@coralworks/web:typecheck: > @coralworks/web@0.0.0 typecheck /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/apps/web
+@coralworks/web:typecheck: > tsc -p tsconfig.json && tsc -p e2e/tsconfig.json
+@coralworks/web:typecheck: 
+
+ Tasks:    8 successful, 8 total
+Cached:    0 cached, 8 total
+  Time:    8.877s 
+
+
+> coralworks@ test /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+> turbo run test
+
+
+   • turbo 2.11.10
+   • Packages in scope: @coralworks/conduit, @coralworks/contracts, @coralworks/domain, @coralworks/lab-app, @coralworks/search-lab, @coralworks/server, @coralworks/ui, @coralworks/web
+   • Running test in 8 packages
+   • Remote caching disabled
+
+@coralworks/lab-app:test: cache miss, executing 7361a811e46c629b
+@coralworks/domain:test: cache miss, executing 8fa747f260b160bf
+@coralworks/web:test: cache miss, executing 5d1a4be4f3007de8
+@coralworks/conduit:test: cache miss, executing 77870ac2cb45ff6c
+@coralworks/search-lab:test: cache miss, executing b6f4f71b9d3e12b8
+@coralworks/server:test: cache miss, executing 8e79e7742a0f3433
+@coralworks/contracts:test: cache miss, executing 5323c2ffe694c254
+@coralworks/domain:test: 
+@coralworks/domain:test: > @coralworks/domain@0.0.0 test /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/packages/domain
+@coralworks/domain:test: > vitest run
+@coralworks/domain:test: 
+@coralworks/server:test: 
+@coralworks/server:test: > @coralworks/server@0.0.0 test /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/apps/server
+@coralworks/server:test: > vitest run
+@coralworks/server:test: 
+@coralworks/lab-app:test: 
+@coralworks/lab-app:test: > @coralworks/lab-app@0.0.0 test /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/fixtures/lab-app
+@coralworks/lab-app:test: > vitest run
+@coralworks/lab-app:test: 
+@coralworks/search-lab:test: 
+@coralworks/search-lab:test: > @coralworks/search-lab@0.0.0 test /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/fixtures/search-lab
+@coralworks/search-lab:test: > vitest run
+@coralworks/search-lab:test: 
+@coralworks/web:test: 
+@coralworks/web:test: > @coralworks/web@0.0.0 test /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/apps/web
+@coralworks/web:test: > vitest run
+@coralworks/web:test: 
+@coralworks/contracts:test: 
+@coralworks/contracts:test: > @coralworks/contracts@0.0.0 test /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/packages/contracts
+@coralworks/contracts:test: > vitest run
+@coralworks/contracts:test: 
+@coralworks/conduit:test: 
+@coralworks/conduit:test: > @coralworks/conduit@0.0.0 test /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/fixtures/conduit
+@coralworks/conduit:test: > vitest run
+@coralworks/conduit:test: 
+@coralworks/lab-app:test: 
+@coralworks/lab-app:test:  RUN  v5.0.5 /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/fixtures/lab-app
+@coralworks/lab-app:test: 
+@coralworks/conduit:test: 
+@coralworks/conduit:test:  RUN  v5.0.5 /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/fixtures/conduit
+@coralworks/conduit:test: 
+@coralworks/domain:test: 
+@coralworks/domain:test:  RUN  v5.0.5 /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/packages/domain
+@coralworks/domain:test: 
+@coralworks/web:test: 
+@coralworks/web:test:  RUN  v5.0.5 /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/apps/web
+@coralworks/web:test: 
+@coralworks/search-lab:test: 
+@coralworks/search-lab:test:  RUN  v5.0.5 /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/fixtures/search-lab
+@coralworks/search-lab:test: 
+@coralworks/contracts:test: 
+@coralworks/contracts:test:  RUN  v5.0.5 /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/packages/contracts
+@coralworks/contracts:test: 
+@coralworks/server:test: 
+@coralworks/server:test:  RUN  v5.0.5 /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/apps/server
+@coralworks/server:test: 
+@coralworks/conduit:test:  ✓ src/tools/score.test.ts (3 tests) 6ms
+@coralworks/conduit:test:  ✓ src/tools/panel.test.ts (1 test) 5ms
+@coralworks/search-lab:test:  ✓ src/app.test.ts (3 tests) 109ms
+@coralworks/search-lab:test: 
+@coralworks/search-lab:test:  Test Files  1 passed (1)
+@coralworks/search-lab:test:       Tests  3 passed (3)
+@coralworks/search-lab:test:    Start at  12:57:20
+@coralworks/search-lab:test:    Duration  1.05s (transform 43%, import 21%, tests 19%, worker 17%)
+@coralworks/search-lab:test: 
+@coralworks/domain:test:  ✓ src/browser-session.test.ts (6 tests) 10ms
+@coralworks/domain:test:  ✓ src/sign-in.test.ts (5 tests) 7ms
+@coralworks/domain:test:  ✓ src/run-journal.test.ts (8 tests) 7ms
+@coralworks/domain:test:  ✓ src/app-package.test.ts (2 tests) 6ms
+@coralworks/domain:test:  ✓ src/procedure.test.ts (8 tests) 12ms
+@coralworks/domain:test:  ✓ src/calculation.test.ts (5 tests) 7ms
+@coralworks/domain:test:  ✓ src/run-report.test.ts (42 tests) 30ms
+@coralworks/web:test:  ✓ src/features/missions/chat-model.test.ts (4 tests) 4ms
+@coralworks/web:test:  ✓ src/features/tools/connection-payload.test.ts (3 tests) 3ms
+@coralworks/lab-app:test:  ✓ src/app.test.ts (10 tests) 366ms
+@coralworks/lab-app:test: 
+@coralworks/lab-app:test:  Test Files  1 passed (1)
+@coralworks/lab-app:test:       Tests  10 passed (10)
+@coralworks/lab-app:test:    Start at  12:57:20
+@coralworks/lab-app:test:    Duration  1.38s (tests 45%, transform 30%, import 24%, worker 1%)
+@coralworks/lab-app:test: 
+@coralworks/domain:test:  ✓ src/tool-connection.test.ts (2 tests) 4ms
+@coralworks/contracts:test:  ✓ src/credentials.test.ts (3 tests) 20ms
+@coralworks/domain:test:  ✓ src/access-token.test.ts (1 test) 2ms
+@coralworks/domain:test:  ✓ src/definition.test.ts (2 tests) 4ms
+@coralworks/contracts:test:  ✓ src/connectors.test.ts (6 tests) 8ms
+@coralworks/contracts:test:  ✓ src/app-packages.test.ts (2 tests) 7ms
+@coralworks/contracts:test:  ✓ src/versioned.test.ts (3 tests) 5ms
+@coralworks/domain:test:  ✓ src/run-status.test.ts (3 tests) 4ms
+@coralworks/domain:test: 
+@coralworks/domain:test:  Test Files  11 passed (11)
+@coralworks/domain:test:       Tests  84 passed (84)
+@coralworks/domain:test:    Start at  12:57:20
+@coralworks/domain:test:    Duration  1.61s (transform 73%, import 18%, worker 6%, tests 3%)
+@coralworks/domain:test: 
+@coralworks/domain:test:     Isolate  11 workers spawned · ~490ms startup each (spawn + environment, per file)
+@coralworks/domain:test:              at least ~280ms faster with isolate: false — reuses workers across files instead of one per file
+@coralworks/domain:test: 
+@coralworks/web:test:  ✓ src/lib/i18n/translate.test.ts (24 tests) 191ms
+@coralworks/conduit:test:  ✓ src/app.test.ts (11 tests) 478ms
+@coralworks/conduit:test: 
+@coralworks/conduit:test:  Test Files  3 passed (3)
+@coralworks/conduit:test:       Tests  15 passed (15)
+@coralworks/conduit:test:    Start at  12:57:20
+@coralworks/conduit:test:    Duration  1.69s (transform 41%, tests 29%, import 20%, worker 10%)
+@coralworks/conduit:test: 
+@coralworks/contracts:test:  ✓ src/run-events.test.ts (1 test) 6ms
+@coralworks/contracts:test: 
+@coralworks/contracts:test:  Test Files  5 passed (5)
+@coralworks/contracts:test:       Tests  15 passed (15)
+@coralworks/contracts:test:    Start at  12:57:20
+@coralworks/contracts:test:    Duration  1.62s (transform 64%, import 26%, worker 9%, tests 1%)
+@coralworks/contracts:test: 
+@coralworks/web:test:  ✓ src/features/packages/package-content.test.ts (4 tests) 8ms
+@coralworks/web:test:  ✓ src/features/missions/run-timing.test.ts (7 tests) 6ms
+@coralworks/web:test:  ✓ src/features/missions/package-mission.test.ts (2 tests) 9ms
+@coralworks/web:test:  ✓ src/features/missions/run-stream-state.test.ts (4 tests) 8ms
+@coralworks/web:test:  ✓ src/features/connectors/connector-payload.test.ts (6 tests) 8ms
+@coralworks/web:test:  ✓ src/lib/api-client.test.ts (7 tests) 88ms
+@coralworks/web:test:  ✓ src/lib/i18n/locale.test.ts (3 tests) 3ms
+@coralworks/web:test:  ✓ src/features/agents/agent-yaml.test.ts (5 tests) 86ms
+@coralworks/web:test:  ✓ src/lib/translated-resolver.test.ts (1 test) 2ms
+@coralworks/web:test:  ✓ src/app/navigation.test.ts (3 tests) 3ms
+@coralworks/web:test:  ✓ src/features/applications/credential-payload.test.ts (3 tests) 6ms
+@coralworks/web:test:  ✓ src/features/missions/run-timing-notice.test.tsx (5 tests) 192ms
+@coralworks/web:test:  ✓ src/features/missions/source-report-panel.test.tsx (6 tests) 42ms
+@coralworks/web:test: 
+@coralworks/web:test:  Test Files  16 passed (16)
+@coralworks/web:test:       Tests  87 passed (87)
+@coralworks/web:test:    Start at  12:57:20
+@coralworks/web:test:    Duration  3.14s (transform 60%, import 33%, tests 6%, worker 1%)
+@coralworks/web:test: 
+@coralworks/web:test:     Isolate  16 workers spawned · ~360ms startup each (spawn + environment, per file)
+@coralworks/web:test:              at least ~462ms faster with isolate: false — reuses workers across files instead of one per file
+@coralworks/web:test: 
+@coralworks/server:test:  ✓ src/http/routes/app-packages.test.ts (16 tests) 8637ms
+@coralworks/server:test:    ✓ app package publication and compatibility (16)
+@coralworks/server:test:      ✓ pins package, agent, skill and template revisions across new publications and reruns 384ms
+@coralworks/server:test:  ✓ src/http/routes/research-runs.test.ts (11 tests) 8889ms
+@coralworks/server:test:    ✓ target-free research runs (11)
+@coralworks/server:test:      ✓ rejects an input-only factual finding after a failed read and accepts unknown 618ms
+@coralworks/server:test:      ✓ saves a calculation over cited sources as evidence 302ms
+@coralworks/server:test:  ✓ src/http/routes/remote-tools.test.ts (9 tests) 8923ms
+@coralworks/server:test:    ✓ remote tools in the run journal (9)
+@coralworks/server:test:      ✓ runs an authorized read-only capability and keeps tokens out of discovery and the journal 381ms
+@coralworks/server:test:      ✓ rejects denied actions and revoked access before calling the adapter 580ms
+@coralworks/server:test:  ✓ src/application/browser.test.ts (14 tests) 17ms
+@coralworks/server:test:  ✓ src/infrastructure/tools/remote-tools.test.ts (14 tests) 393ms
+@coralworks/server:test:  ✓ src/infrastructure/tools/mcp/mcp-tool-client.test.ts (10 tests) 212ms
+@coralworks/server:test:  ✓ src/http/routes/connectors.test.ts (8 tests) 9380ms
+@coralworks/server:test:    ✓ carrying the old settings over on a server with no connectors (1)
+@coralworks/server:test:      ✓ creates the AI gateway connector from them, once 5109ms
+@coralworks/server:test:  ✓ src/http/routes/system.test.ts (3 tests) 14123ms
+@coralworks/server:test:    ✓ dashboard (1)
+@coralworks/server:test:      ✓ counts what waits for the person straight from the database 3859ms
+@coralworks/server:test:    ✓ health (1)
+@coralworks/server:test:      ✓ checks every part and says which is off 4940ms
+@coralworks/server:test:    ✓ audit (1)
+@coralworks/server:test:      ✓ records what the person did and how runs ended, newest first, without secrets 5322ms
+@coralworks/server:test:  ✓ src/http/mcp/mcp.test.ts (7 tests) 11820ms
+@coralworks/server:test:    ✓ the MCP server (ADR-0022) (7)
+@coralworks/server:test:      ✓ answers tools with the API's data, the panel link and untrusted marks 1659ms
+@coralworks/server:test:      ✓ offers the task recipes as prompts, and lists them for the panel 395ms
+@coralworks/server:test:      ✓ stops working when the token is revoked or expires, and never shows the token again 308ms
+@coralworks/server:test:  ✓ src/application/runs/run-prompt.test.ts (8 tests) 32ms
+@coralworks/server:test:  ✓ src/http/mcp/mcp-runs.test.ts (3 tests) 13688ms
+@coralworks/server:test:    ✓ working through MCP (ADR-0022) (3)
+@coralworks/server:test:      ✓ offers changes to a full token only 821ms
+@coralworks/server:test:      ✓ builds, runs and follows a mission, and leaves the approval to the person 1162ms
+@coralworks/server:test:  ✓ src/infrastructure/ai-gateway/openai-compatible/ai-sdk-executor.test.ts (6 tests) 275ms
+@coralworks/server:test:  ✓ src/http/routes/procedures.test.ts (7 tests) 41545ms
+@coralworks/server:test:    ✓ procedures (7)
+@coralworks/server:test:      ✓ saves the path of a run, with parameters, checks and secrets by reference 7505ms
+@coralworks/server:test:      ✓ repeats the path with zero model calls, asking for the risky action again 3378ms
+@coralworks/server:test:      ✓ goes back to the model with evidence when the page changed, and is repaired from that run 4073ms
+@coralworks/server:test:      ✓ asks for the plan when the agent needs plan approval, and falls back when it is rejected 5684ms
+@coralworks/server:test:      ✓ stops when the page after a step is not the recorded one 5092ms
+@coralworks/server:test:      ✓ runs without the procedure when asked, and can be turned off or given new values 7748ms
+@coralworks/server:test:      ✓ refuses to save a run that did not succeed 8062ms
+@coralworks/server:test:  ✓ src/http/routes/tool-connections.test.ts (7 tests) 10425ms
+@coralworks/server:test:  ✓ src/http/routes/missions.test.ts (5 tests) 11385ms
+@coralworks/server:test:  ✓ src/http/routes/definitions.test.ts (7 tests) 11727ms
+@coralworks/server:test:  ✓ src/infrastructure/tools/catalog.test.ts (7 tests) 31ms
+@coralworks/server:test:  ❯ src/infrastructure/tools/web-reader/web-reader.test.ts (26 tests | 26 skipped) 60679ms
+@coralworks/server:test:    ↓ web page reader (26)
+@coralworks/server:test:      ↓ keeps the main text of a page, without scripts, and the address after redirects
+@coralworks/server:test:      ↓ reads plain text and tidies its blank lines
+@coralworks/server:test:      ↓ refuses private, loopback and reserved addresses unless the host is allowed
+@coralworks/server:test:      ↓ refuses a host name that resolves to a private address, at check and at connect
+@coralworks/server:test:      ↓ checks every redirect again
+@coralworks/server:test:      ↓ names why a page cannot be read
+@coralworks/server:test:      ↓ sends the configured application version and contact undefined on every request
+@coralworks/server:test:      ↓ sends the configured application version and contact https://example.org/reader on every request
+@coralworks/server:test:      ↓ sends the configured application version and contact ops@example.org on every request
+@coralworks/server:test:      ↓ validates and trims optional operator contact
+@coralworks/server:test:      ↓ rejects contact https://example.org/سلام that cannot identify the reader safely
+@coralworks/server:test:      ↓ rejects contact https://example.org/café that cannot identify the reader safely
+@coralworks/server:test:      ↓ rejects contact https://example.org/a b that cannot identify the reader safely
+@coralworks/server:test:      ↓ bounds retries and reports safe errors: {"status":429,"retry":"1","recover":true,"count":2}
+@coralworks/server:test:      ↓ bounds retries and reports safe errors: {"status":429,"retry":"1","recover":false,"count":2}
+@coralworks/server:test:      ↓ bounds retries and reports safe errors: {"status":429,"recover":false,"count":1}
+@coralworks/server:test:      ↓ bounds retries and reports safe errors: {"status":429,"retry":"60","recover":false,"count":1}
+@coralworks/server:test:      ↓ bounds retries and reports safe errors: {"status":429,"retry":"invalid","recover":false,"count":1}
+@coralworks/server:test:      ↓ bounds retries and reports safe errors: {"status":403,"retry":"1","recover":false,"count":1}
+@coralworks/server:test:      ↓ bounds retries and reports safe errors: {"status":500,"retry":"1","recover":false,"count":1}
+@coralworks/server:test:      ↓ accepts short HTTP-date delays and rejects invalid or long Retry-After values
+@coralworks/server:test:      ↓ ends immediately when aborted during the retry wait
+@coralworks/server:test:      ↓ retries a short HTTP-date delay and repeats the socket lookup
+@coralworks/server:test:      ↓ sends the development version when none is supplied
+@coralworks/server:test:      ↓ checks the host again before retrying
+@coralworks/server:test:      ↓ checks allowed hosts in its form
+@coralworks/server:test: (node:40012) Warning: AI SDK Warning System: To turn off warning logging, set the AI_SDK_LOG_WARNINGS global to false.
+@coralworks/server:test: (Use `node --trace-warnings ...` to show where the warning was created)
+@coralworks/server:test: (node:40012) [AISDK_DEP_PROVIDER_ai_002Dgateway_002Echat__providerOptions_0020key_0020_0027ai_002Dgateway_0027] DeprecationWarning: AI SDK Warning (ai-gateway.chat / chosen-model): Deprecated: "providerOptions key 'ai-gateway'". Use 'aiGateway' instead.
+@coralworks/server:test:  ✓ src/infrastructure/ai-gateway/openai-compatible/openai-compatible-gateway.test.ts (10 tests) 641ms
+@coralworks/server:test:  ❯ src/http/routes/web-search-apps.test.ts (5 tests | 5 skipped) 60238ms
+@coralworks/server:test:    ↓ web search and reading apps (5)
+@coralworks/server:test:      ↓ are in the tool catalog with the capabilities they provide
+@coralworks/server:test:      ↓ can be tried from the panel, outside any Run
+@coralworks/server:test:      ↓ refuse private addresses unless the reader allows the host, and other capabilities
+@coralworks/server:test:      ↓ bind to a package without naming a tool, but only for a capability the app provides
+@coralworks/server:test:      ↓ run a target-free research Run: search, read, and a source that could not be read
+@coralworks/server:test:  ✓ src/application/runs/model-step.test.ts (5 tests) 38ms
+@coralworks/server:test:  ✓ src/infrastructure/db/app-packages-migration.test.ts (1 test) 14731ms
+@coralworks/server:test:    ✓ migrates existing missions, immutable snapshots, journals and evidence without rewriting them 14728ms
+@coralworks/server:test:  ✓ src/infrastructure/artifacts/file-artifact-store.test.ts (4 tests) 37ms
+@coralworks/server:test:  ✓ src/http/mcp/recipes.test.ts (9 tests) 47ms
+@coralworks/server:test:  ✓ src/http/routes/credentials.test.ts (5 tests) 17367ms
+@coralworks/server:test:    ✓ credential profiles (5)
+@coralworks/server:test:      ✓ never returns the secret and stores only ciphertext 393ms
+@coralworks/server:test:      ✓ deletes profiles together with their application 344ms
+@coralworks/server:test:  ✓ src/infrastructure/db/connectors-migration.test.ts (1 test) 6691ms
+@coralworks/server:test:    ✓ migration 0009_connectors (1)
+@coralworks/server:test:      ✓ carries existing agents over to one AI gateway connector 6116ms
+@coralworks/server:test:  ✓ src/http/routes/browser.test.ts (5 tests) 17887ms
+@coralworks/server:test:  ✓ src/http/routes/agents.test.ts (5 tests) 25513ms
+@coralworks/server:test:  ✓ src/http/routes/applications.test.ts (4 tests) 14228ms
+@coralworks/server:test:  ✓ src/http/client-address.test.ts (5 tests) 16ms
+@coralworks/server:test:  ✓ src/application/runs/run-store.test.ts (2 tests) 8ms
+@coralworks/server:test:  ✓ src/application/runs/remote-calls.test.ts (2 tests) 267ms
+@coralworks/server:test:  ✓ src/infrastructure/tools/searxng/searxng.test.ts (3 tests) 1143ms
+@coralworks/server:test:    ✓ search app (3)
+@coralworks/server:test:      ✓ asks the JSON API and maps results to the web.search shape 915ms
+@coralworks/server:test:  ✓ src/application/remote-tool-timeout.test.ts (4 tests) 24ms
+@coralworks/server:test:  ✓ src/config/env.test.ts (3 tests) 41ms
+@coralworks/server:test:  ✓ src/infrastructure/crypto/scrypt-password-hasher.test.ts (3 tests) 2241ms
+@coralworks/server:test:    ✓ ScryptPasswordHasher (3)
+@coralworks/server:test:      ✓ verifies the right password only, with a fresh salt each time 424ms
+@coralworks/server:test:      ✓ hashes the default cost within the memory limit 1748ms
+@coralworks/server:test:  ✓ src/infrastructure/crypto/aes-gcm-cipher.test.ts (4 tests) 101ms
+@coralworks/server:test:  ✓ src/infrastructure/identity/oidc/oidc-identity-provider.test.ts (1 test) 390ms
+@coralworks/server:test:    ✓ OIDC identity provider (1)
+@coralworks/server:test:      ✓ reports an unreachable issuer with a safe message, never the secret 358ms
+@coralworks/server:test:  ✓ src/infrastructure/schema/ajv-schema-validator.test.ts (2 tests) 57ms
+@coralworks/server:test:  ✓ src/http/session-cookie.test.ts (2 tests) 5ms
+@coralworks/server:test:  ✓ src/infrastructure/browser/playwright-driver.test.ts (1 test) 3ms
+@coralworks/server:test:  ✓ src/http/routes/auth.test.ts (16 tests) 133720ms
+@coralworks/server:test:    ✓ without a session (2)
+@coralworks/server:test:      ✓ only the health check and sign-in answer 6550ms
+@coralworks/server:test:      ✓ a made-up or ended session is no session 2666ms
+@coralworks/server:test:    ✓ signing in (5)
+@coralworks/server:test:      ✓ sets an HttpOnly, SameSite=Lax cookie, and a __Host- Secure one over HTTPS 2651ms
+@coralworks/server:test:      ✓ refuses a wrong password or username the same way, and audits it without the password 3156ms
+@coralworks/server:test:      ✓ makes one address wait after five wrong passwords, even for the right one 4611ms
+@coralworks/server:test:      ✓ slows every address down briefly after twenty wrong passwords from many 4580ms
+@coralworks/server:test:      ✓ refuses changes sent from another site 3632ms
+@coralworks/server:test:    ✓ signing out and changing the password (2)
+@coralworks/server:test:      ✓ signing out ends this session only; everywhere ends them all 9878ms
+@coralworks/server:test:      ✓ a new password ends every other session and needs the current one 5651ms
+@coralworks/server:test:    ✓ the first user (3)
+@coralworks/server:test:      ✓ cannot start without settings, and refuses a short initial password 10094ms
+@coralworks/server:test:      ✓ is made once from the settings and must change the password before anything else 7441ms
+@coralworks/server:test:      ✓ the reset command sets a new password and ends every session 13605ms
+@coralworks/server:test:    ✓ signing in through the identity provider (4)
+@coralworks/server:test:      ✓ is offered only once an identity connector exists, and never shows its secret 13519ms
+@coralworks/server:test:      ✓ signs in only the linked account, after linking it from a session 5422ms
+@coralworks/server:test:      ✓ refuses a callback this browser did not start, and unlinks 25642ms
+@coralworks/server:test:      ✓ says so when no identity connector is set up or the provider is down 14572ms
+@coralworks/server:test:  ✓ src/infrastructure/repositories/drizzle-definition-repository.test.ts (2 tests) 35702ms
+@coralworks/server:test:    ✓ DrizzleDefinitionRepository (2)
+@coralworks/server:test:      ✓ refuses to append when another save already moved the latest revision 568ms
+@coralworks/server:test:  ✓ src/http/app.test.ts (2 tests) 17046ms
+@coralworks/server:test:  ✓ src/infrastructure/repositories/drizzle-browser-session-repository.test.ts (1 test) 36604ms
+@coralworks/server:test:  ❯ src/http/routes/runs.test.ts (17 tests | 1 failed) 139940ms
+@coralworks/server:test:    ❯ runs (17)
+@coralworks/server:test:      ✓ journals unreadable and missing arguments at turn time and never executes them after restart 6901ms
+@coralworks/server:test:      ✓ redacts known secrets before limiting an unreadable argument preview 2713ms
+@coralworks/server:test:      ✓ continues beyond expected minutes and still validates the final report 3134ms
+@coralworks/server:test:      ✓ runs a mission end to end, waiting for the plan and for the risky action 5086ms
+@coralworks/server:test:      ✓ loses nothing when the service restarts while waiting for approval 5376ms
+@coralworks/server:test:      ✓ never repeats an action whose outcome was lost in a restart 4137ms
+@coralworks/server:test:      ✓ does not use an old approval after the browser moves to another record 10316ms
+@coralworks/server:test:      ✓ refuses a forbidden action and tells the model why a rejected one did not run 6625ms
+@coralworks/server:test:      ✓ waits while the person has the browser and continues when they give it back 10297ms
+@coralworks/server:test:      ✓ asks the person, keeps secret answers out of the journal, and accepts chat replies 3417ms
+@coralworks/server:test:      ✓ never records an invalid report as succeeded 11857ms
+@coralworks/server:test:      ✓ checks the report against the agent's output template and stores it 13369ms
+@coralworks/server:test:      ✓ checks a JSON report against the template's JSON Schema 7570ms
+@coralworks/server:test:      ✓ re-runs a run as a new run with the same agent version and inputs 3032ms
+@coralworks/server:test:      × cancels a run and blocks deleting a mission while a run is open 23382ms
+@coralworks/server:test:      ✓ streams the journal from where the panel left off, then new entries 14532ms
+@coralworks/server:test:      ✓ keeps delivering live entries after a reconnect and delayed stream cleanup 8177ms
+@coralworks/server:test:  ❯ src/infrastructure/db/database.test.ts (1 test | 1 failed) 33937ms
+@coralworks/server:test:    × initializes a fresh nested local database and keeps its data across restarts 33925ms
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯ Failed Suites 2 ⎯⎯⎯⎯⎯⎯⎯
+@coralworks/server:test: 
+@coralworks/server:test:  FAIL  src/http/routes/web-search-apps.test.ts [ src/http/routes/web-search-apps.test.ts ]
+@coralworks/server:test: Error: Hook timed out in 60000ms.
+@coralworks/server:test: If this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".
+@coralworks/server:test:  ❯ src/http/routes/web-search-apps.test.ts:32:1
+@coralworks/server:test:      30| let sequence = 0
+@coralworks/server:test:      31|
+@coralworks/server:test:      32| beforeAll(async () => {
+@coralworks/server:test:        | ^
+@coralworks/server:test:      33|   server = createServer((req, res) => {
+@coralworks/server:test:      34|     const url = new URL(req.url ?? "/", "http://localhost")
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+@coralworks/server:test: 
+@coralworks/server:test:  FAIL  src/http/routes/web-search-apps.test.ts [ src/http/routes/web-search-apps.test.ts ]
+@coralworks/server:test: TypeError: Cannot read properties of undefined (reading 'runEngine')
+@coralworks/server:test:  ❯ src/http/routes/web-search-apps.test.ts:65:11
+@coralworks/server:test:      63|
+@coralworks/server:test:      64| afterAll(async () => {
+@coralworks/server:test:      65|   await t.runEngine.idle()
+@coralworks/server:test:        |           ^
+@coralworks/server:test:      66|   await t.database.close()
+@coralworks/server:test:      67|   server.close()
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+@coralworks/server:test: 
+@coralworks/server:test:  FAIL  src/infrastructure/tools/web-reader/web-reader.test.ts [ src/infrastructure/tools/web-reader/web-reader.test.ts ]
+@coralworks/server:test: Error: Hook timed out in 60000ms.
+@coralworks/server:test: If this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".
+@coralworks/server:test:  ❯ src/infrastructure/tools/web-reader/web-reader.test.ts:23:1
+@coralworks/server:test:      21| const routes = new Map<string, (req: IncomingMessage, res: ServerRespo…
+@coralworks/server:test:      22|
+@coralworks/server:test:      23| beforeAll(async () => {
+@coralworks/server:test:        | ^
+@coralworks/server:test:      24|   server = createServer((req, res) => {
+@coralworks/server:test:      25|     const path = req.url ?? "/"
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+@coralworks/server:test: 
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+@coralworks/server:test: 
+@coralworks/server:test:  FAIL  src/http/routes/runs.test.ts > runs > cancels a run and blocks deleting a mission while a run is open
+@coralworks/server:test: Error: Test timed out in 20000ms.
+@coralworks/server:test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+@coralworks/server:test:  ❯ src/http/routes/runs.test.ts:716:3
+@coralworks/server:test:     714|   })
+@coralworks/server:test:     715|
+@coralworks/server:test:     716|   it("cancels a run and blocks deleting a mission while a run is open"…
+@coralworks/server:test:        |   ^
+@coralworks/server:test:     717|     const { t, missionId } = await setup([{ toolCalls: [plan] }])
+@coralworks/server:test:     718|     const runId = await startRun(t, missionId)
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+@coralworks/server:test: 
+@coralworks/server:test:  FAIL  src/infrastructure/db/database.test.ts > initializes a fresh nested local database and keeps its data across restarts
+@coralworks/server:test: Error: Test timed out in 20000ms.
+@coralworks/server:test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+@coralworks/server:test:  ❯ src/infrastructure/db/database.test.ts:9:1
+@coralworks/server:test:       7| import { openDatabase } from "./database"
+@coralworks/server:test:       8|
+@coralworks/server:test:       9| it("initializes a fresh nested local database and keeps its data acros…
+@coralworks/server:test:        | ^
+@coralworks/server:test:      10|   const root = await mkdtemp(join(tmpdir(), "coralworks-fresh-db-"))
+@coralworks/server:test:      11|   const url = `pglite://${join(root, "missing", "data", "pglite")}`
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+@coralworks/server:test: 
+@coralworks/server:test: Vitest caught 2 unhandled errors during the test run.
+@coralworks/server:test: This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯
+@coralworks/server:test: Error: listen EPERM: operation not permitted 127.0.0.1
+@coralworks/server:test:  ❯ Server.setupListenHandle [as _listen2] node:net:2368:21
+@coralworks/server:test:  ❯ listenInCluster node:net:2499:12
+@coralworks/server:test:  ❯ node:net:2728:7
+@coralworks/server:test:  ❯ process.processTicksAndRejections node:internal/process/task_queues:90:21
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+@coralworks/server:test: Serialized Error: { code: 'EPERM', errno: -1, syscall: 'listen', address: '127.0.0.1' }
+@coralworks/server:test: This error originated in "src/infrastructure/tools/web-reader/web-reader.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯
+@coralworks/server:test: Error: listen EPERM: operation not permitted 127.0.0.1
+@coralworks/server:test:  ❯ Server.setupListenHandle [as _listen2] node:net:2368:21
+@coralworks/server:test:  ❯ listenInCluster node:net:2499:12
+@coralworks/server:test:  ❯ node:net:2728:7
+@coralworks/server:test:  ❯ process.processTicksAndRejections node:internal/process/task_queues:90:21
+@coralworks/server:test: 
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+@coralworks/server:test: Serialized Error: { code: 'EPERM', errno: -1, syscall: 'listen', address: '127.0.0.1' }
+@coralworks/server:test: This error originated in "src/http/routes/web-search-apps.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+@coralworks/server:test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+@coralworks/server:test: 
+@coralworks/server:test: 
+@coralworks/server:test:  Test Files  4 failed | 43 passed (47)
+@coralworks/server:test:       Tests  2 failed | 260 passed | 31 skipped (293)
+@coralworks/server:test:      Errors  2 errors
+@coralworks/server:test:    Start at  12:57:20
+@coralworks/server:test:    Duration  144.43s (tests 87%, import 9%, transform 4%)
+@coralworks/server:test: 
+@coralworks/server:test:     Isolate  47 workers spawned · ~1.49s startup each (spawn + environment, per file)
+@coralworks/server:test:              at least ~8.51s faster with isolate: false — reuses workers across files instead of one per file
+@coralworks/server:test: 
+@coralworks/server:test:  ELIFECYCLE  Test failed. See above for more details.
+@coralworks/server#test:  ERROR  command (/Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45/apps/server) /Users/ali/Library/pnpm/pnpm run test exited (1)
+
+ Tasks:    6 successful, 7 total
+Cached:    0 cached, 7 total
+  Time:    2m29.827s 
+Failed:    @coralworks/server#test
+
+ ERROR  run failed: command  exited (1)
+ ELIFECYCLE  Test failed. See above for more details.
+ ELIFECYCLE  Command failed with exit code 1.
+
+exec
+/bin/zsh -lc "node --input-type=module -e 'import { createServer } from \"node:http\"; const server = createServer(); server.on(\"error\", error => { console.error(error.code, error.message); process.exitCode = 1 }); server.listen(0, \"127.0.0.1\", () => { console.log(\"Loopback listener available\"); server.close() })'" in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ exited 1 in 383ms:
+EPERM listen EPERM: operation not permitted 127.0.0.1
+
+codex
+`pnpm check` در مرحلهٔ آزمون‌های سرور شکست خورد: محیط اجرا باز کردن پورت روی `127.0.0.1` را با خطای `EPERM` رد می‌کند؛ دو آزمون دیگر نیز به محدودیت زمان رسیدند. یک بررسی مستقل هم ممنوعیت پورت محلی را تأیید کرد. چون در این محیط امکان تکمیل شرط آزمون وجود ندارد، مطابق دستور شما تغییرات دو فایل را برمی‌گردانم.
+
+exec
+/bin/zsh -lc "python3 - <<'PY'
+from pathlib import Path
+import subprocess
+for name in ('ci.yml', 'project-board.yml'):
+    path = Path('.github/workflows') / name
+    path.write_bytes(subprocess.check_output(['git', 'show', 'HEAD:' + str(path)]))
+PY" in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ succeeded in 0ms:
+exec
+/bin/zsh -lc 'git status --short; git diff --check' in /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/work/issue-45
+ succeeded in 0ms:
+codex
+BLOCKED: آیا می‌توانید اجرای مجدد را در محیطی فراهم کنید که باز کردن پورت محلی مجاز باشد؟
+
+`pnpm check` اجرا شد؛ قالب‌بندی، lint، معماری و بررسی نوع‌ها موفق بودند، اما آزمون‌های سرور با `listen EPERM: operation not permitted 127.0.0.1` و دو timeout شکست خوردند.
+
+مطابق دستور شما تغییرات برگردانده شدند؛ working tree پاک است.
+tokens used
+87,582
+BLOCKED: آیا می‌توانید اجرای مجدد را در محیطی فراهم کنید که باز کردن پورت محلی مجاز باشد؟
+
+`pnpm check` اجرا شد؛ قالب‌بندی، lint، معماری و بررسی نوع‌ها موفق بودند، اما آزمون‌های سرور با `listen EPERM: operation not permitted 127.0.0.1` و دو timeout شکست خوردند.
+
+مطابق دستور شما تغییرات برگردانده شدند؛ working tree پاک است.

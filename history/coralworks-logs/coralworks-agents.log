@@ -1,0 +1,20 @@
+2026-11-13T03:17:52.029Z nothing to do
+2026-11-13T03:27:59.159Z start review PR #48 with codex (log: /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/logs/review-48-codex.log)
+2026-11-13T03:29:32.118Z done review PR #48
+2026-11-13T03:39:39.996Z start fix PR #48 with claude (log: /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/logs/fix-48-claude.log)
+2026-11-13T03:42:53.537Z failed fix PR #48: Command failed: git switch --quiet -c fix/agent-schedule-log
+fatal: a branch named 'fix/agent-schedule-log' already exists
+
+2026-11-13T03:53:08.111Z nothing to do
+2026-11-13T04:03:13.960Z nothing to do
+2026-11-13T04:13:22.122Z nothing to do
+2026-11-13T04:23:27.890Z start review PR #48 with codex (log: /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/logs/review-48-codex.log)
+2026-11-13T04:24:36.980Z stopping on SIGTERM
+2026-11-13T04:35:55.998Z start review PR #48 with codex (log: /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/logs/review-48-codex.log)
+2026-11-13T04:37:25.088Z done review PR #48
+2026-11-13T04:47:31.186Z start review PR #48 with codex (log: /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/logs/review-48-codex.log)
+2026-11-13T04:49:02.602Z done review PR #48
+2026-11-13T05:02:34.250Z nothing to do
+2026-11-13T05:12:39.403Z start review PR #48 with codex (log: /Volumes/AF-VT-1TB/Developer/github.com/twomodo/coralWorks/.local/agents/logs/review-48-codex.log)
+2026-11-13T05:15:18.733Z done review PR #48
+2026-11-13T05:25:24.329Z nothing to do

@@ -1,0 +1,8 @@
+{
+  "name": "agent-ops",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test dispatcher/*.test.mjs"
+  }
+}
