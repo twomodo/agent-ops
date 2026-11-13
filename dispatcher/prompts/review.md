@@ -15,6 +15,7 @@ The pull request description:
 
 Rules for this run:
 
+- The clone has no dependencies yet: run `pnpm install --frozen-lockfile` first.
 - Do not change any file, and do not run `gh` or anything else that changes GitHub.
 - Report only real problems: a missed acceptance criterion, a broken rule from `AGENTS.md`, a bug,
   a missing test. Give each one a file and line and say why it matters. Skip style preferences that

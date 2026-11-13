@@ -11,6 +11,7 @@ The issue:
 
 Rules for this run:
 
+- The clone has no dependencies yet: run `pnpm install --frozen-lockfile` first.
 - Do only what the issue asks. Change files inside this directory only.
 - Do not commit, push, or run `gh` or anything else that changes GitHub. The dispatcher commits,
   pushes and opens the pull request from the changes you leave in the working tree.

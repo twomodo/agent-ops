@@ -1,0 +1,62 @@
+// Runs an agent as a session on the owner's OpenCode service, so it shows live in OpenCode Desktop.
+// The service runs on the host with the owner's subscription logins; this client only talks HTTP.
+import { readFileSync } from "node:fs"
+
+const url = process.env.OPENCODE_URL ?? "http://127.0.0.1:49374"
+// The service rewrites its password file when it restarts, so read it on every call.
+const passwordFile = process.env.OPENCODE_SERVICE_FILE ?? `${process.env.HOME}/.config/opencode/service.json`
+const auth = () =>
+  "Basic " +
+  Buffer.from(`opencode:${JSON.parse(readFileSync(passwordFile, "utf8")).password}`).toString(
+    "base64",
+  )
+
+async function api(method, path, body) {
+  const response = await fetch(`${url}/api${path}`, {
+    method,
+    headers: { authorization: auth(), "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) {
+    throw new Error(`OpenCode ${method} ${path}: ${response.status} ${await response.text()}`)
+  }
+  const text = await response.text()
+  return text ? JSON.parse(text).data : undefined
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// The text of the newest assistant message: the agent's final answer.
+export function finalText(messages) {
+  const last = messages.find((m) => m.type === "assistant")
+  return (last?.content ?? [])
+    .filter((c) => c.type === "text")
+    .map((c) => c.text)
+    .join("\n")
+    .trim()
+}
+
+// Starts a session with the agent in directory, sends text, and resolves with the final answer
+// once the session is idle. Rejects when it fails, is interrupted or exceeds timeoutMs.
+export async function runSession({ agent, title, directory, text, timeoutMs, onStart }) {
+  const session = await api("POST", "/session", { agent, title, location: { directory } })
+  onStart?.(session.id)
+  const sent = await api("POST", `/session/${session.id}/prompt`, { text })
+  const since = sent.time.created
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    await sleep(10_000)
+    const messages = await api("GET", `/session/${session.id}/message?order=desc&limit=50`)
+    const idle = messages.find((m) => m.type === "idle" && m.time.created >= since)
+    if (idle) {
+      if (idle.outcome !== "succeeded") {
+        throw new Error(`session ${session.id} ended: ${idle.outcome}`)
+      }
+      return { id: session.id, text: finalText(messages) }
+    }
+    if (Date.now() > deadline) {
+      await api("POST", `/session/${session.id}/interrupt`).catch(() => {})
+      throw new Error(`session ${session.id} timed out`)
+    }
+  }
+}

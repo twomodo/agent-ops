@@ -1,0 +1,35 @@
+# agent-ops: GitHub webhooks -> dispatcher -> OpenCode agents on the host.
+#   npm run setup        once: writes .env (see .env.example)
+#   docker compose up -d / docker compose logs -f dispatcher / docker compose down
+name: agent-ops
+
+services:
+  dispatcher:
+    build: ./dispatcher
+    restart: unless-stopped
+    environment:
+      PORT: "8790"
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET}
+      GH_TOKEN: ${GH_TOKEN}
+      GIT_AUTHOR_NAME: ${GIT_NAME}
+      GIT_AUTHOR_EMAIL: ${GIT_EMAIL}
+      GIT_COMMITTER_NAME: ${GIT_NAME}
+      GIT_COMMITTER_EMAIL: ${GIT_EMAIL}
+      # The OpenCode service on the host runs the agents with the owner's subscriptions.
+      OPENCODE_URL: http://host.docker.internal:${OPENCODE_PORT:-49374}
+      OPENCODE_SERVICE_FILE: /run/opencode/service.json
+      # Same absolute path as on the host: the agents work in these clones on the host.
+      WORK_DIR: ${AGENT_OPS_DIR}/work
+      LOG_DIR: /app-logs
+    volumes:
+      - ${AGENT_OPS_DIR}/work:${AGENT_OPS_DIR}/work
+      - ./logs:/app-logs
+      - ${HOME}/.config/opencode/service.json:/run/opencode/service.json:ro
+    ports:
+      - "127.0.0.1:8790:8790"
+
+  tunnel:
+    image: cloudflare/cloudflared:2025.11.1
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN}
+    depends_on: [dispatcher]

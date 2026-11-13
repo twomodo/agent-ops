@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test dispatcher/*.test.mjs"
+    "test": "node --test dispatcher/*.test.mjs",
+    "start": "node dispatcher/server.mjs",
+    "dry-run": "node dispatcher/dispatch.mjs --dry-run",
+    "hook": "node scripts/hook.mjs",
+    "setup": "node scripts/setup.mjs"
   }
 }

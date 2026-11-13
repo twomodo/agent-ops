@@ -14,6 +14,7 @@ The review:
 
 Rules for this run:
 
+- The clone has no dependencies yet: run `pnpm install --frozen-lockfile` first.
 - Address every finding, or explain why one is wrong. Change nothing else.
 - Do not commit, push, or run `gh` or anything else that changes GitHub. The dispatcher commits and
   pushes the changes you leave in the working tree.

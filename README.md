@@ -1,34 +1,61 @@
 # agent-ops
 
-Infrastructure that develops repositories with local coding agents (Claude Code, Codex, …) driven by
-GitHub issues and labels. It lives outside the repositories it works on; a repository only keeps its
-own rules (`AGENTS.md`, issue and pull request templates, CI).
+Develops repositories with coding agents driven by GitHub issues and labels. It lives outside the
+repositories it works on; a repository keeps only its own rules (`AGENTS.md`, templates, CI).
 
-## Status
+```
+GitHub webhook -> https://gh-<random>.twomodo.com/github
+  -> [compose] tunnel (cloudflared) -> [compose] dispatcher :8790
+       signature ok -> one pass after a 20 s quiet period, never two at once
+       clones into ./work (same absolute path on host and in the container)
+  -> OpenCode service on the host (owner's subscriptions) -> sessions show live in OpenCode Desktop
+```
 
-Not runnable yet. `dispatcher/` is the first version, moved out of `twomodo/coralworks` on
-2026-11-13 as it was (`scripts/agents/` on branch `fix/agent-schedule-log`, commit `f129362`).
-It still assumes it sits inside the target repository:
+## Agents
 
-- `dispatch.mjs` clones from the local checkout two levels up (`root`), not from GitHub.
-- `agents.json` names a single `repository`.
-- Logs and clones go under `<root>/.local/agents/`.
-- `schedule.mjs` installs the launchd job `com.twomodo.coralworks.agents`.
+OpenCode agents in `opencode/agents/`, linked into `~/.config/opencode/agents/`:
 
-There are no start scripts on purpose. The next step is to design agent-ops itself: a list of target
-repositories, clones from GitHub, its own logs and schedule.
+| Agent      | Model                 | Runs                                                     |
+| ---------- | --------------------- | -------------------------------------------------------- |
+| `planner`  | `claude-agent/opus`   | By hand in OpenCode Desktop; writes issues, never edits. |
+| `coder`    | `openai/gpt-6.1-sol`  | Dispatcher: `status:ready` + `agent:coder`, and fixes.   |
+| `reviewer` | `claude-agent/sonnet` | Dispatcher: reviews `agent:coder` pull requests.         |
 
-## Contents
+The dispatcher (`dispatcher/dispatch.mjs`) picks jobs by label: fix (`review:changes`), then review
+(new commit without a review), then implement (oldest ready issue whose dependencies are closed, one
+migration at a time). Agents only edit the clone; the dispatcher commits, pushes, opens the pull
+request and never pushes `main`. After `maxReviewRounds` the pull request gets `needs-owner`.
 
-- `dispatcher/`: dispatcher, launchd scheduler, prompts, config and tests (`npm test`).
-- `history/coralworks-dispatcher-notes.md`: how the dispatcher worked in coralworks.
-- `history/coralworks-logs/`: job logs of the runs on coralworks (issue #45, PR #48).
+## Setup (once)
 
-## Lessons from the coralworks runs
+1. OpenCode service (`opencode-cli` is `/Applications/OpenCode.app/Contents/Resources/opencode-cli`):
+   `opencode-cli service set port 49374`, `opencode-cli service set env PATH "<PATH with ~/.local/bin>"`
+   so it finds `claude`, then `opencode-cli service restart`.
+2. Link the agents: `ln -sf "$PWD"/opencode/agents/*.md ~/.config/opencode/agents/`, then
+   `opencode-cli reload`.
+3. `npm run setup` writes `.env`: webhook secret, `gh auth token`, git identity, a random webhook host.
+4. Cloudflare dashboard → Zero Trust → Networks → Tunnels → Create tunnel `agent-ops` (Cloudflared)
+   → public hostname = the host printed by setup, service `http://dispatcher:8790`. Put the tunnel
+   token in `.env` as `TUNNEL_TOKEN`.
+5. `docker compose up -d`, then `curl https://<host>/health`.
+6. `npm run hook -- create` adds the webhook to the repository (`status` and `delete` too).
 
-- launchd cannot open a log file on an external volume (exit 78, `EX_CONFIG`); log under `~/Library/Logs`.
-- `launchctl bootout` returns before the job is gone; wait before `bootstrap`.
-- Cloning from the owner's checkout copies its current branch; clone from GitHub instead.
-- Codex's `workspace-write` sandbox cannot listen on localhost, so server tests fail unattended.
-- Codex runs started by `codex exec` are not shown live in the Codex app or VS Code extension.
-- A reviewer finds something new in most rounds; three rounds was too few for small PRs.
+## Daily use
+
+```sh
+docker compose up -d              # start
+docker compose logs -f dispatcher
+npm run dry-run                   # list the jobs a pass would run (on the host)
+docker compose down               # stop everything
+```
+
+On the target repository, `agent:coder` on an issue with `status:ready` hands it to the coder.
+
+## Lessons from the first version (inside coralworks)
+
+- Clone from GitHub, not from the owner's checkout; run from agent-ops, not from the target repo.
+- launchd cannot write logs on an external volume; Docker avoids launchd altogether.
+- `codex exec` runs are not visible in the Codex app; OpenCode sessions on the shared service are.
+- A reviewer finds something new in most rounds; allow five.
+
+`history/` keeps the notes and logs of the coralworks runs.

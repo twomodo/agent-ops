@@ -1,0 +1,52 @@
+// Receives GitHub webhooks and runs a dispatcher pass after each burst of relevant events.
+// Runs one pass at start too, to catch up on anything that changed while it was down.
+import { createServer } from "node:http"
+import { runPass } from "./dispatch.mjs"
+import { createScheduler, relevantEvents, validSignature } from "./trigger.mjs"
+
+const port = Number(process.env.PORT ?? 8790)
+const secret = process.env.WEBHOOK_SECRET
+const log = (message) => console.log(`${new Date().toISOString()} ${message}`)
+
+if (!secret) {
+  console.error("WEBHOOK_SECRET is not set.")
+  process.exit(1)
+}
+
+const scheduler = createScheduler(runPass, {
+  delayMs: Number(process.env.DEBOUNCE_MS ?? 20_000),
+  log,
+})
+
+createServer((req, res) => {
+  if (req.method === "GET" && req.url === "/health") {
+    res.end(scheduler.isRunning() ? "ok (pass running)\n" : "ok\n")
+    return
+  }
+  if (req.method !== "POST" || req.url !== "/github") {
+    res.writeHead(404).end()
+    return
+  }
+  const chunks = []
+  req.on("data", (c) => chunks.push(c))
+  req.on("end", () => {
+    const body = Buffer.concat(chunks)
+    if (!validSignature(secret, body, req.headers["x-hub-signature-256"])) {
+      res.writeHead(401).end()
+      return
+    }
+    const event = req.headers["x-github-event"]
+    if (relevantEvents.has(event)) {
+      const payload = JSON.parse(body.toString("utf8"))
+      const target = payload.issue?.number ?? payload.pull_request?.number ?? "?"
+      log(`event ${event}.${payload.action ?? ""} #${target}`)
+      scheduler.schedule()
+    } else {
+      log(`event ${event} ignored`)
+    }
+    res.writeHead(202).end()
+  })
+}).listen(port, () => {
+  log(`listening on :${port}`)
+  scheduler.schedule()
+})

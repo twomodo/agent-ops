@@ -1,82 +1,18 @@
 {
   "repository": "twomodo/coralworks",
-  "intervalSeconds": 600,
-  "timeoutMinutes": 60,
+  "timeoutMinutes": 90,
   "maxReviewRounds": 5,
   "agents": {
-    "claude": {
+    "coder": {
       "enabled": true,
-      "reviewer": "codex",
-      "implement": [
-        "claude",
-        "-p",
-        "{prompt}",
-        "--output-format",
-        "text",
-        "--permission-mode",
-        "acceptEdits",
-        "--allowedTools",
-        "Read",
-        "Grep",
-        "Glob",
-        "Edit",
-        "Write",
-        "Bash(pnpm:*)",
-        "Bash(node:*)",
-        "Bash(ls:*)",
-        "Bash(git status:*)",
-        "Bash(git diff:*)",
-        "Bash(git log:*)",
-        "Bash(git show:*)"
-      ],
-      "review": [
-        "claude",
-        "-p",
-        "{prompt}",
-        "--output-format",
-        "text",
-        "--allowedTools",
-        "Read",
-        "Grep",
-        "Glob",
-        "Bash(pnpm:*)",
-        "Bash(git diff:*)",
-        "Bash(git log:*)",
-        "Bash(git show:*)"
-      ]
+      "opencodeAgent": "coder",
+      "reviewer": "reviewer",
+      "jobs": ["implement", "fix"]
     },
-    "codex": {
+    "reviewer": {
       "enabled": true,
-      "reviewer": "claude",
-      "jobs": ["review"],
-      "implement": [
-        "codex",
-        "exec",
-        "--sandbox",
-        "workspace-write",
-        "--color",
-        "never",
-        "-o",
-        "{output}",
-        "-"
-      ],
-      "review": [
-        "codex",
-        "exec",
-        "--sandbox",
-        "read-only",
-        "--color",
-        "never",
-        "-o",
-        "{output}",
-        "-"
-      ]
-    },
-    "hermes": {
-      "enabled": false,
-      "reviewer": "claude",
-      "implement": ["hermes", "-z", "{prompt}"],
-      "review": ["hermes", "-z", "{prompt}"]
+      "opencodeAgent": "reviewer",
+      "jobs": ["review"]
     }
   }
 }

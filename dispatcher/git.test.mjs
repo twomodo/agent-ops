@@ -5,6 +5,11 @@ import { join } from "node:path"
 import { after, test } from "node:test"
 import { commitAndPush, pushFix, run } from "./git.mjs"
 
+// Test repositories never sign, whatever the user's global git configuration says.
+process.env.GIT_CONFIG_COUNT = "1"
+process.env.GIT_CONFIG_KEY_0 = "commit.gpgsign"
+process.env.GIT_CONFIG_VALUE_0 = "false"
+
 const base = mkdtempSync(join(tmpdir(), "agents-git-"))
 after(() => rmSync(base, { recursive: true, force: true }))
 

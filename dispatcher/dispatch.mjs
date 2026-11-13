@@ -1,26 +1,25 @@
-// Agent dispatcher: hands GitHub issues and pull requests to local coding agents by label.
-// Each agent runs on the owner's machine with the owner's own subscription login. Agents only edit
-// a fresh clone; this script commits, pushes and opens pull requests, and never touches main.
-// See docs/development-process.md ("Agent dispatcher").
+// Agent dispatcher: hands GitHub issues and pull requests to OpenCode agents by label.
+// Agents run as sessions on the owner's OpenCode service (opencode.mjs) and only edit a fresh
+// clone; this module commits, pushes and opens pull requests, and never touches main.
 //
-//   node scripts/agents/dispatch.mjs            one pass: every enabled agent takes at most one job
-//   node scripts/agents/dispatch.mjs --dry-run  print the jobs it would run and stop
-import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from "node:fs"
+//   node dispatch.mjs            one pass: every enabled agent takes at most one job
+//   node dispatch.mjs --dry-run  print the jobs it would run and stop
+//   server.mjs                   runs a pass whenever GitHub reports a change
+import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commitAndPush, pushFix, run } from "./git.mjs"
+import { runSession } from "./opencode.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
-const root = join(here, "..", "..")
 const config = JSON.parse(readFileSync(join(here, "agents.json"), "utf8"))
-const home = join(root, ".local", "agents")
-const dryRun = process.argv.includes("--dry-run")
+// WORK_DIR must be the same absolute path on the host, where the agents run, and in the container.
+const workDir = process.env.WORK_DIR ?? join(here, "..", "work")
+const logDir = process.env.LOG_DIR ?? join(here, "..", "logs")
 const marker = "<!-- agent-dispatcher"
-const children = new Set()
 
-mkdirSync(join(home, "logs"), { recursive: true })
-mkdirSync(join(home, "work"), { recursive: true })
+mkdirSync(logDir, { recursive: true })
+mkdirSync(workDir, { recursive: true })
 
 function log(message) {
   const line = `${new Date().toISOString()} ${message}`
@@ -170,46 +169,25 @@ function prompt(kind, values) {
   return fill(readFileSync(join(here, "prompts", `${kind}.md`), "utf8"), values)
 }
 
-function runAgent(agent, mode, text, cwd, logFile) {
-  const output = join(home, "logs", `${Date.now()}-${agent}.last.txt`)
-  const [cmd, ...args] = config.agents[agent][mode].map((part) =>
-    fill(part, { prompt: text, output }),
-  )
-  const usesStdin = args.includes("-")
-  appendFileSync(logFile, `\n$ ${cmd} ${mode}\n`)
-  return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd, stdio: [usesStdin ? "pipe" : "ignore", "pipe", "pipe"] })
-    children.add(child)
-    let stdout = ""
-    child.stdout.on("data", (d) => {
-      stdout += d
-      appendFileSync(logFile, d)
-    })
-    child.stderr.on("data", (d) => appendFileSync(logFile, d))
-    if (usesStdin) child.stdin.end(text)
-    const timer = setTimeout(() => child.kill("SIGTERM"), config.timeoutMinutes * 60_000)
-    child.on("error", reject)
-    child.on("close", (code) => {
-      clearTimeout(timer)
-      children.delete(child)
-      if (code !== 0) return reject(new Error(`${agent} exited with code ${code}`))
-      const last = existsSync(output) ? readFileSync(output, "utf8") : stdout
-      rmSync(output, { force: true })
-      resolve(last.trim())
-    })
+async function runAgent(agent, text, cwd, logFile, title) {
+  appendFileSync(logFile, `\n$ opencode --agent ${config.agents[agent].opencodeAgent} (${title})\n`)
+  const result = await runSession({
+    agent: config.agents[agent].opencodeAgent,
+    title,
+    directory: cwd,
+    text,
+    timeoutMs: config.timeoutMinutes * 60_000,
+    onStart: (id) => appendFileSync(logFile, `session ${id}\n`),
   })
+  appendFileSync(logFile, `${result.text}\n`)
+  return result.text
 }
 
 function prepareClone(name, ref) {
-  const dir = join(home, "work", name)
+  const dir = join(workDir, name)
   rmSync(dir, { recursive: true, force: true })
-  run("git", ["clone", "--quiet", root, dir])
-  run("git", ["remote", "set-url", "origin", `https://github.com/${config.repository}.git`], {
-    cwd: dir,
-  })
-  run("git", ["fetch", "--quiet", "origin"], { cwd: dir })
+  run("git", ["clone", "--quiet", `https://github.com/${config.repository}.git`, dir])
   run("git", ["switch", "--quiet", "--detach", ref], { cwd: dir })
-  run("pnpm", ["install", "--frozen-lockfile", "--silent"], { cwd: dir })
   return dir
 }
 
@@ -261,7 +239,9 @@ async function implement({ agent, issue }, logFile) {
   const branch = branchName(issue)
   const dir = prepareClone(`issue-${issue.number}`, "origin/main")
   const text = prompt("implement", { agent, ...issue, branch })
-  const result = parseResult(await runAgent(agent, "implement", text, dir, logFile))
+  const result = parseResult(
+    await runAgent(agent, text, dir, logFile, `#${issue.number} ${issue.title}`),
+  )
   if (
     result.blocked ||
     !commitAndPush(dir, branch, result.subject ?? "", `Refs #${issue.number}`)
@@ -302,7 +282,7 @@ async function review({ agent, pr }, logFile) {
     issue: issueText(issueNumber),
     description: pr.body,
   })
-  const out = await runAgent(agent, "review", text, dir, logFile)
+  const out = await runAgent(agent, text, dir, logFile, `Review PR #${pr.number} ${pr.title}`)
   const verdict = /^VERDICT:\s*approve/im.test(out) ? "approve" : "changes"
   comment(
     "pr",
@@ -337,7 +317,9 @@ async function fix({ agent, pr }, logFile) {
     issue: issueText(pr.closingIssuesReferences[0]?.number),
     review: last?.body ?? "(no review found)",
   })
-  const result = parseResult(await runAgent(agent, "implement", text, dir, logFile))
+  const result = parseResult(
+    await runAgent(agent, text, dir, logFile, `Fix PR #${pr.number} ${pr.title}`),
+  )
   if (result.blocked) {
     setLabels("pr", pr.number, ["needs-owner"], ["review:changes"])
     comment(
@@ -369,7 +351,7 @@ const handlers = { implement, review, fix }
 
 async function runJob(job) {
   const target = job.issue ? `issue #${job.issue.number}` : `PR #${job.pr.number}`
-  const logFile = join(home, "logs", `${job.kind}-${(job.issue ?? job.pr).number}-${job.agent}.log`)
+  const logFile = join(logDir, `${job.kind}-${(job.issue ?? job.pr).number}-${job.agent}.log`)
   log(`start ${job.kind} ${target} with ${job.agent} (log: ${logFile})`)
   try {
     await handlers[job.kind](job, logFile)
@@ -394,27 +376,8 @@ async function runJob(job) {
 
 // ---- main --------------------------------------------------------------------------------------
 
-const lock = join(home, "dispatch.lock")
-if (existsSync(lock)) {
-  const pid = Number(readFileSync(lock, "utf8"))
-  try {
-    process.kill(pid, 0)
-    log(`another dispatcher is running (pid ${pid}); skipping this pass`)
-    process.exit(0)
-  } catch {
-    // The previous dispatcher died; take over its lock.
-  }
-}
-writeFileSync(lock, String(process.pid))
-for (const signal of ["SIGTERM", "SIGINT"]) {
-  process.on(signal, () => {
-    log(`stopping on ${signal}`)
-    for (const child of children) child.kill("SIGTERM")
-    rmSync(lock, { force: true })
-    process.exit(1)
-  })
-}
-try {
+// One pass: choose jobs and run them. The caller makes sure only one pass runs at a time.
+export async function runPass({ dryRun = false } = {}) {
   const jobs = chooseJobs()
   if (jobs.length === 0) log("nothing to do")
   for (const job of jobs) {
@@ -422,6 +385,8 @@ try {
     if (dryRun) log(`would ${job.kind} ${target} with ${job.agent}`)
   }
   if (!dryRun) await Promise.all(jobs.map(runJob))
-} finally {
-  rmSync(lock, { force: true })
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await runPass({ dryRun: process.argv.includes("--dry-run") })
 }
