@@ -26,6 +26,10 @@ The dispatcher (`dispatcher/dispatch.mjs`) picks jobs by label: fix (`review:cha
 migration at a time). Agents only edit the clone; the dispatcher commits, pushes, opens the pull
 request and never pushes `main`. After `maxReviewRounds` the pull request gets `needs-owner`.
 
+An issue lists each dependency under **Depends on** as its own line `- #123`; other text there is
+ignored. A fix also gets the owner's and collaborators' pull request comments written after the
+latest review, so a request left as a comment is done in the next fix round.
+
 ## Setup (once)
 
 1. OpenCode service (`opencode-cli` is `/Applications/OpenCode.app/Contents/Resources/opencode-cli`):

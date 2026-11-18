@@ -9,6 +9,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commitAndPush, pushFix, run } from "./git.mjs"
+import { commentsSince, dependencyRefs, marker } from "./github.mjs"
 import { runSession } from "./opencode.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -16,7 +17,6 @@ const config = JSON.parse(readFileSync(join(here, "agents.json"), "utf8"))
 // WORK_DIR must be the same absolute path on the host, where the agents run, and in the container.
 const workDir = process.env.WORK_DIR ?? join(here, "..", "work")
 const logDir = process.env.LOG_DIR ?? join(here, "..", "logs")
-const marker = "<!-- agent-dispatcher"
 
 mkdirSync(logDir, { recursive: true })
 mkdirSync(workDir, { recursive: true })
@@ -37,10 +37,6 @@ const agentOf = (item) =>
     .find((n) => n.startsWith("agent:"))
     ?.slice("agent:".length)
 
-function section(body, heading) {
-  const match = new RegExp(`### ${heading}\\s*\\n([\\s\\S]*?)(?=\\n### |$)`).exec(body ?? "")
-  return match ? match[1].trim() : ""
-}
 const addsMigration = (body) => /- \[x\] Adds a database migration/i.test(body ?? "")
 
 function openPullRequests() {
@@ -87,8 +83,7 @@ function reviews(pr) {
 }
 
 function dependenciesOpen(issue) {
-  const refs = [...section(issue.body, "Depends on").matchAll(/#(\d+)/g)].map((m) => m[1])
-  return refs.some(
+  return dependencyRefs(issue.body).some(
     (n) =>
       run("gh", ["api", `repos/${config.repository}/issues/${n}`, "--jq", ".state"]) !== "closed",
   )
@@ -316,6 +311,7 @@ async function fix({ agent, pr }, logFile) {
     branch: pr.headRefName,
     issue: issueText(pr.closingIssuesReferences[0]?.number),
     review: last?.body ?? "(no review found)",
+    comments: commentsSince(pr.comments),
   })
   const result = parseResult(
     await runAgent(agent, text, dir, logFile, `Fix PR #${pr.number} ${pr.title}`),

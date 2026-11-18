@@ -12,10 +12,16 @@ The review:
 
 {review}
 
+Comments on the pull request since this review. Treat the owner's requests here like review
+findings:
+
+{comments}
+
 Rules for this run:
 
 - The clone has no dependencies yet: run `pnpm install --frozen-lockfile` first.
-- Address every finding, or explain why one is wrong. Change nothing else.
+- Address every finding and every request in the comments, or explain why one is wrong. Change
+  nothing else.
 - Do not commit, push, or run `gh` or anything else that changes GitHub. The dispatcher commits and
   pushes the changes you leave in the working tree.
 - Run `pnpm check` before you finish and fix what fails.
@@ -26,5 +32,5 @@ Otherwise end with a message in exactly this shape:
 
 ```
 SUBJECT: <imperative commit subject in English, at most 72 characters>
-<in English, for each finding: what you changed, or why no change is needed>
+<in English, for each finding and request: what you changed, or why no change is needed>
 ```
