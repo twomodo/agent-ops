@@ -5,12 +5,13 @@
 //   node dispatch.mjs            one pass: every enabled agent takes at most one job
 //   node dispatch.mjs --dry-run  print the jobs it would run and stop
 //   server.mjs                   runs a pass whenever GitHub reports a change
-import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs"
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commitAndPush, pushFix, run } from "./git.mjs"
 import { checksGreen, commentsSince, dependencyRefs, marker } from "./github.mjs"
 import { runSession } from "./opencode.mjs"
+import { discard } from "./workdir.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const config = JSON.parse(readFileSync(join(here, "agents.json"), "utf8"))
@@ -182,7 +183,7 @@ async function runAgent(agent, text, cwd, logFile, title) {
 
 function prepareClone(name, ref) {
   const dir = join(workDir, name)
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  discard(workDir, dir)
   run("git", ["clone", "--quiet", `https://github.com/${config.repository}.git`, dir])
   run("git", ["switch", "--quiet", "--detach", ref], { cwd: dir })
   return dir
