@@ -19,13 +19,22 @@ const gh = (args, input) =>
 const hooks = () => JSON.parse(gh(["api", `repos/${repository}/hooks`]))
 const ours = () => hooks().find((h) => h.config?.url === env.WEBHOOK_URL)
 
+const events = ["issues", "pull_request", "issue_comment", "pull_request_review", "check_suite"]
+
 const commands = {
   create() {
-    if (ours()) return console.log(`Already exists on ${repository}.`)
+    const existing = ours()
+    if (existing) {
+      if (events.every((e) => existing.events.includes(e)))
+        return console.log(`Already exists on ${repository}.`)
+      const body = JSON.stringify({ events })
+      gh(["api", "-X", "PATCH", `repos/${repository}/hooks/${existing.id}`, "--input", "-"], body)
+      return console.log(`Updated webhook ${existing.id} events: ${events.join(",")}`)
+    }
     const body = JSON.stringify({
       name: "web",
       active: true,
-      events: ["issues", "pull_request", "issue_comment", "pull_request_review"],
+      events,
       config: { url: env.WEBHOOK_URL, content_type: "json", secret: env.WEBHOOK_SECRET },
     })
     const hook = JSON.parse(gh(["api", "-X", "POST", `repos/${repository}/hooks`, "--input", "-"], body))

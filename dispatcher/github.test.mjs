@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { commentsSince, dependencyRefs } from "./github.mjs"
+import { checksGreen, commentsSince, dependencyRefs } from "./github.mjs"
 
 const issue = (depends) =>
   `### Summary\n\nLike #5.\n\n### Depends on\n\n${depends}\n\n### Rules that apply\n\n- #9`
@@ -43,4 +43,29 @@ test("comments after the latest review reach the fix prompt", () => {
 test("no review or no new comments gives (none)", () => {
   assert.equal(commentsSince([c("a request without a review")]), "(none)")
   assert.equal(commentsSince([c("<!-- agent-dispatcher review sha=a -->\nx")]), "(none)")
+})
+
+const run = (name, conclusion, startedAt = "2026-11-20T10:00:00Z", status = "COMPLETED") => ({
+  __typename: "CheckRun",
+  workflowName: "CI",
+  name,
+  status,
+  conclusion,
+  startedAt,
+})
+
+test("review waits until every check has finished green", () => {
+  assert.equal(checksGreen([run("check", "SUCCESS"), run("e2e", "SKIPPED")]), true)
+  const running = run("e2e", "", undefined, "IN_PROGRESS")
+  assert.equal(checksGreen([run("check", "SUCCESS"), running]), false)
+  assert.equal(checksGreen([run("check", "SUCCESS"), run("e2e", "FAILURE")]), false)
+  assert.equal(checksGreen([{ __typename: "StatusContext", context: "ci", state: "PENDING" }]), false)
+  assert.equal(checksGreen([]), false)
+})
+
+test("a rerun replaces the earlier run of the same check", () => {
+  const first = run("e2e", "CANCELLED", "2026-11-20T09:00:00Z")
+  assert.equal(checksGreen([first, run("e2e", "SUCCESS")]), true)
+  const passedFirst = run("e2e", "SUCCESS", "2026-11-20T09:00:00Z")
+  assert.equal(checksGreen([passedFirst, run("e2e", "FAILURE")]), false)
 })

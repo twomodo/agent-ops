@@ -14,6 +14,8 @@ export const relevantEvents = new Set([
   "pull_request",
   "issue_comment",
   "pull_request_review",
+  // CI finished: a pull request waiting for green checks may now be reviewed.
+  "check_suite",
 ])
 
 // Collapses bursts of events into one pass after delayMs, never runs two passes at once, and runs

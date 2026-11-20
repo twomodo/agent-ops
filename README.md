@@ -22,9 +22,9 @@ OpenCode agents in `opencode/agents/`, linked into `~/.config/opencode/agents/`:
 | `reviewer` | `claude-agent/sonnet` | Dispatcher: reviews `agent:coder` pull requests.         |
 
 The dispatcher (`dispatcher/dispatch.mjs`) picks jobs by label: fix (`review:changes`), then review
-(new commit without a review), then implement (oldest ready issue whose dependencies are closed, one
-migration at a time). Agents only edit the clone; the dispatcher commits, pushes, opens the pull
-request and never pushes `main`. After `maxReviewRounds` the pull request gets `needs-owner`.
+(new commit without a review, once all its checks have finished green), then implement (oldest
+ready issue whose dependencies are closed, one migration at a time). Agents only edit the clone;
+the dispatcher commits, pushes, opens the pull request and never pushes `main`. After `maxReviewRounds` the pull request gets `needs-owner`.
 
 An issue lists each dependency under **Depends on** as its own line `- #123`; other text there is
 ignored. A fix also gets the owner's and collaborators' pull request comments written after the

@@ -25,8 +25,9 @@ services:
       - ${AGENT_OPS_DIR}/work:${AGENT_OPS_DIR}/work
       - ./logs:/app-logs
       - ${HOME}/.config/opencode/service.json:/run/opencode/service.json:ro
+    # 8799 on the host: coralworks e2e tests need 8790 there. The tunnel reaches dispatcher:8790.
     ports:
-      - "127.0.0.1:8790:8790"
+      - "127.0.0.1:8799:8790"
 
   tunnel:
     image: cloudflare/cloudflared:2025.11.1

@@ -9,7 +9,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commitAndPush, pushFix, run } from "./git.mjs"
-import { commentsSince, dependencyRefs, marker } from "./github.mjs"
+import { checksGreen, commentsSince, dependencyRefs, marker } from "./github.mjs"
 import { runSession } from "./opencode.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -48,7 +48,7 @@ function openPullRequests() {
     "--limit",
     "100",
     "--json",
-    "number,title,body,labels,isDraft,headRefName,headRefOid,comments,closingIssuesReferences",
+    "number,title,body,labels,isDraft,headRefName,headRefOid,comments,closingIssuesReferences,statusCheckRollup",
   )
 }
 
@@ -130,6 +130,8 @@ function chooseJobs() {
         return false
       const names = labelNames(p)
       if (names.includes("review:changes") || names.includes("needs-owner")) return false
+      // Review only a commit whose CI has finished green; a check_suite event brings us back.
+      if (!checksGreen(p.statusCheckRollup)) return false
       return !reviews(p).some((r) => r.sha === p.headRefOid)
     })
     if (review) {
@@ -180,7 +182,7 @@ async function runAgent(agent, text, cwd, logFile, title) {
 
 function prepareClone(name, ref) {
   const dir = join(workDir, name)
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   run("git", ["clone", "--quiet", `https://github.com/${config.repository}.git`, dir])
   run("git", ["switch", "--quiet", "--detach", ref], { cwd: dir })
   return dir
