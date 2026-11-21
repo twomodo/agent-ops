@@ -13,7 +13,8 @@ if (!secret) {
   process.exit(1)
 }
 
-const scheduler = createScheduler(runPass, {
+// A pass only starts jobs; a finished job asks for another pass, as an idle agent may find work.
+const scheduler = createScheduler(() => runPass({ onJobDone: () => scheduler.schedule() }), {
   delayMs: Number(process.env.DEBOUNCE_MS ?? 20_000),
   log,
 })

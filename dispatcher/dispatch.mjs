@@ -92,6 +92,10 @@ function dependenciesOpen(issue) {
 
 // ---- choosing jobs -----------------------------------------------------------------------------
 
+// Agents with a job running. A pass gives work only to idle agents, so a reviewer is not held up
+// while the coder works on a long issue.
+const busy = new Set()
+
 function chooseJobs() {
   const enabled = Object.entries(config.agents)
     .filter(([, a]) => a.enabled)
@@ -107,6 +111,7 @@ function chooseJobs() {
     (config.agents[agent].jobs ?? ["implement", "review", "fix"]).includes(kind)
 
   for (const agent of enabled) {
+    if (busy.has(agent)) continue
     const fix = prs.find(
       (p) =>
         may(agent, "fix") &&
@@ -375,17 +380,28 @@ async function runJob(job) {
 
 // ---- main --------------------------------------------------------------------------------------
 
-// One pass: choose jobs and run them. The caller makes sure only one pass runs at a time.
-export async function runPass({ dryRun = false } = {}) {
+// One pass: choose jobs for idle agents and start them. The caller makes sure only one pass runs
+// at a time. The pass returns once the jobs have started; `jobs` settles when they end, and
+// onJobDone runs after each one so the caller can look for more work.
+export async function runPass({ dryRun = false, onJobDone = () => {} } = {}) {
   const jobs = chooseJobs()
-  if (jobs.length === 0) log("nothing to do")
+  if (jobs.length === 0) log(busy.size === 0 ? "nothing to do" : "nothing new to start")
   for (const job of jobs) {
     const target = job.issue ? `issue #${job.issue.number}` : `PR #${job.pr.number}`
     if (dryRun) log(`would ${job.kind} ${target} with ${job.agent}`)
   }
-  if (!dryRun) await Promise.all(jobs.map(runJob))
+  if (dryRun) return { jobs: Promise.resolve() }
+  const running = jobs.map((job) => {
+    busy.add(job.agent)
+    return runJob(job).finally(() => {
+      busy.delete(job.agent)
+      onJobDone()
+    })
+  })
+  return { jobs: Promise.all(running) }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await runPass({ dryRun: process.argv.includes("--dry-run") })
+  const { jobs } = await runPass({ dryRun: process.argv.includes("--dry-run") })
+  await jobs
 }
