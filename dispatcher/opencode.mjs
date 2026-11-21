@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs"
 
 const url = process.env.OPENCODE_URL ?? "http://127.0.0.1:49374"
 // The service rewrites its password file when it restarts, so read it on every call.
-const passwordFile = process.env.OPENCODE_SERVICE_FILE ?? `${process.env.HOME}/.config/opencode/service.json`
+const passwordFile =
+  process.env.OPENCODE_SERVICE_FILE ?? `${process.env.HOME}/.config/opencode/service.json`
 const auth = () =>
   "Basic " +
   Buffer.from(`opencode:${JSON.parse(readFileSync(passwordFile, "utf8")).password}`).toString(
@@ -38,15 +39,32 @@ export function finalText(messages) {
 
 // Starts a session with the agent in directory, sends text, and resolves with the final answer
 // once the session is idle. Rejects when it fails, is interrupted or exceeds timeoutMs.
-export async function runSession({ agent, title, directory, text, timeoutMs, onStart }) {
+export async function runSession({
+  agent,
+  title,
+  directory,
+  text,
+  timeoutMs,
+  onStart,
+  pollMs = 10_000,
+}) {
   const session = await api("POST", "/session", { agent, title, location: { directory } })
   onStart?.(session.id)
   const sent = await api("POST", `/session/${session.id}/prompt`, { text })
   const since = sent.time.created
   const deadline = Date.now() + timeoutMs
+  let failures = 0
   for (;;) {
-    await sleep(10_000)
-    const messages = await api("GET", `/session/${session.id}/message?order=desc&limit=50`)
+    await sleep(pollMs)
+    let messages
+    try {
+      messages = await api("GET", `/session/${session.id}/message?order=desc&limit=50`)
+      failures = 0
+    } catch (error) {
+      // The session keeps running when the service is briefly out of reach; give up after ~5 min.
+      if (++failures >= 30) throw error
+      continue
+    }
     const idle = messages.find((m) => m.type === "idle" && m.time.created >= since)
     if (idle) {
       if (idle.outcome !== "succeeded") {
