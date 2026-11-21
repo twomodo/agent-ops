@@ -36,8 +36,11 @@ export function checksGreen(rollup) {
 
 // Comments by trusted people after the dispatcher's latest review, for the fix prompt.
 export function commentsSince(comments) {
-  const last = comments.findLastIndex((c) => c.body.startsWith(`${marker} review`))
-  if (last === -1) return "(none)"
+  // Reviews wait for green CI, so a pull request with failing checks may have none yet. Then the
+  // requests start after the latest fix, or at the first comment.
+  const review = comments.findLastIndex((c) => c.body.startsWith(`${marker} review`))
+  const last =
+    review !== -1 ? review : comments.findLastIndex((c) => c.body.startsWith(`${marker} fix`))
   const picked = comments
     .slice(last + 1)
     .filter((c) => !c.body.startsWith(marker) && trusted.has(c.authorAssociation))

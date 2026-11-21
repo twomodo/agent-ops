@@ -40,9 +40,21 @@ test("comments after the latest review reach the fix prompt", () => {
   )
 })
 
-test("no review or no new comments gives (none)", () => {
-  assert.equal(commentsSince([c("a request without a review")]), "(none)")
+test("without a review, comments after the latest fix reach the fix prompt", () => {
+  assert.equal(
+    commentsSince([c("a request without a review")]),
+    "@ali (2026-11-18T10:00:00Z):\na request without a review",
+  )
+  assert.equal(
+    commentsSince([c("handled"), c("<!-- agent-dispatcher fix -->\nChanges"), c("new request")]),
+    "@ali (2026-11-18T10:00:00Z):\nnew request",
+  )
+})
+
+test("no new comments gives (none)", () => {
+  assert.equal(commentsSince([]), "(none)")
   assert.equal(commentsSince([c("<!-- agent-dispatcher review sha=a -->\nx")]), "(none)")
+  assert.equal(commentsSince([c("<!-- agent-dispatcher fix -->\nx")]), "(none)")
 })
 
 const run = (name, conclusion, startedAt = "2026-11-20T10:00:00Z", status = "COMPLETED") => ({
