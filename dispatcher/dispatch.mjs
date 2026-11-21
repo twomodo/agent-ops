@@ -181,6 +181,8 @@ async function runAgent(agent, text, cwd, logFile, title) {
     text,
     timeoutMs: config.timeoutMinutes * 60_000,
     onStart: (id) => appendFileSync(logFile, `session ${id}\n`),
+    // The answer ends with SUBJECT or starts with BLOCKED (parseResult); anything else is a pause.
+    accept: (text) => /^SUBJECT:/m.test(text) || /^BLOCKED:/.test(text),
   })
   appendFileSync(logFile, `${result.text}\n`)
   return result.text

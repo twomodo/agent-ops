@@ -39,6 +39,8 @@ export function finalText(messages) {
 
 // Starts a session with the agent in directory, sends text, and resolves with the final answer
 // once the session is idle. Rejects when it fails, is interrupted or exceeds timeoutMs.
+// A session can go idle midway and then carry on, so an answer that `accept` rejects is kept only
+// if the session stays idle for graceMs.
 export async function runSession({
   agent,
   title,
@@ -47,11 +49,14 @@ export async function runSession({
   timeoutMs,
   onStart,
   pollMs = 10_000,
+  accept = () => true,
+  graceMs = 30 * 60_000,
 }) {
   const session = await api("POST", "/session", { agent, title, location: { directory } })
   onStart?.(session.id)
   const sent = await api("POST", `/session/${session.id}/prompt`, { text })
-  const since = sent.time.created
+  let since = sent.time.created
+  let pending = null
   const deadline = Date.now() + timeoutMs
   let failures = 0
   for (;;) {
@@ -70,8 +75,12 @@ export async function runSession({
       if (idle.outcome !== "succeeded") {
         throw new Error(`session ${session.id} ended: ${idle.outcome}`)
       }
-      return { id: session.id, text: finalText(messages) }
+      const answer = { id: session.id, text: finalText(messages) }
+      if (accept(answer.text)) return answer
+      pending = { answer, until: Date.now() + graceMs }
+      since = idle.time.created + 1
     }
+    if (pending && Date.now() > pending.until) return pending.answer
     if (Date.now() > deadline) {
       await api("POST", `/session/${session.id}/interrupt`).catch(() => {})
       throw new Error(`session ${session.id} timed out`)

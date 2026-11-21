@@ -56,3 +56,60 @@ test("polling survives a service that is briefly out of reach", async () => {
     globalThis.fetch = original
   }
 })
+
+test("an idle without an accepted answer waits for the session to carry on", async () => {
+  const idle = (created) => ({ type: "idle", outcome: "succeeded", time: { created } })
+  const said = (text) => ({ type: "assistant", content: [{ type: "text", text }] })
+  const replies = [
+    { id: "ses_2" },
+    { time: { created: 1 } },
+    [idle(2), said("Checking the last test.")],
+    [said("working"), idle(2), said("Checking the last test.")],
+    [idle(3), said("SUBJECT: Done"), idle(2)],
+  ]
+  const original = globalThis.fetch
+  globalThis.fetch = async () => new Response(JSON.stringify({ data: replies.shift() }))
+  try {
+    const result = await runSession({
+      agent: "coder",
+      title: "t",
+      directory: "/x",
+      text: "go",
+      timeoutMs: 60_000,
+      pollMs: 1,
+      accept: (text) => text.startsWith("SUBJECT:"),
+    })
+    assert.deepEqual(result, { id: "ses_2", text: "SUBJECT: Done" })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test("an unaccepted answer is returned when the session stays idle", async () => {
+  const replies = [
+    { id: "ses_3" },
+    { time: { created: 1 } },
+    [
+      { type: "idle", outcome: "succeeded", time: { created: 2 } },
+      { type: "assistant", content: [{ type: "text", text: "no subject" }] },
+    ],
+  ]
+  const original = globalThis.fetch
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ data: replies.length > 1 ? replies.shift() : replies[0] }))
+  try {
+    const result = await runSession({
+      agent: "coder",
+      title: "t",
+      directory: "/x",
+      text: "go",
+      timeoutMs: 60_000,
+      pollMs: 1,
+      graceMs: 20,
+      accept: () => false,
+    })
+    assert.deepEqual(result, { id: "ses_3", text: "no subject" })
+  } finally {
+    globalThis.fetch = original
+  }
+})
