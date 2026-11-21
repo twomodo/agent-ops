@@ -9,7 +9,7 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commitAndPush, pushFix, run } from "./git.mjs"
-import { checksGreen, commentsSince, dependencyRefs, marker } from "./github.mjs"
+import { checksGreen, commentsSince, dependencyRefs, marker, retryableRead } from "./github.mjs"
 import { runSession } from "./opencode.mjs"
 import { discard } from "./workdir.mjs"
 
@@ -27,7 +27,17 @@ function log(message) {
   console.log(line)
 }
 
-const gh = (...args) => run("gh", [...args, "--repo", config.repository])
+function ghRun(args) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return run("gh", args)
+    } catch (error) {
+      if (attempt >= 4 || !retryableRead(args, error)) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2_000 * attempt)
+    }
+  }
+}
+const gh = (...args) => ghRun([...args, "--repo", config.repository])
 const ghJson = (...args) => JSON.parse(gh(...args))
 
 // ---- reading GitHub ----------------------------------------------------------------------------
@@ -86,7 +96,7 @@ function reviews(pr) {
 function dependenciesOpen(issue) {
   return dependencyRefs(issue.body).some(
     (n) =>
-      run("gh", ["api", `repos/${config.repository}/issues/${n}`, "--jq", ".state"]) !== "closed",
+      ghRun(["api", `repos/${config.repository}/issues/${n}`, "--jq", ".state"]) !== "closed",
   )
 }
 

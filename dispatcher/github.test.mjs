@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { checksGreen, commentsSince, dependencyRefs } from "./github.mjs"
+import { checksGreen, commentsSince, dependencyRefs, retryableRead } from "./github.mjs"
 
 const issue = (depends) =>
   `### Summary\n\nLike #5.\n\n### Depends on\n\n${depends}\n\n### Rules that apply\n\n- #9`
@@ -71,7 +71,10 @@ test("review waits until every check has finished green", () => {
   const running = run("e2e", "", undefined, "IN_PROGRESS")
   assert.equal(checksGreen([run("check", "SUCCESS"), running]), false)
   assert.equal(checksGreen([run("check", "SUCCESS"), run("e2e", "FAILURE")]), false)
-  assert.equal(checksGreen([{ __typename: "StatusContext", context: "ci", state: "PENDING" }]), false)
+  assert.equal(
+    checksGreen([{ __typename: "StatusContext", context: "ci", state: "PENDING" }]),
+    false,
+  )
   assert.equal(checksGreen([]), false)
 })
 
@@ -80,4 +83,13 @@ test("a rerun replaces the earlier run of the same check", () => {
   assert.equal(checksGreen([first, run("e2e", "SUCCESS")]), true)
   const passedFirst = run("e2e", "SUCCESS", "2026-11-20T09:00:00Z")
   assert.equal(checksGreen([passedFirst, run("e2e", "FAILURE")]), false)
+})
+
+test("only reads that hit a dropped connection are retried", () => {
+  const eof = { stderr: 'Post "https://api.github.com/graphql": EOF' }
+  assert.equal(retryableRead(["pr", "list", "--state", "open"], eof), true)
+  assert.equal(retryableRead(["api", "repos/o/r/issues/5", "--jq", ".state"], eof), true)
+  assert.equal(retryableRead(["pr", "comment", "5", "--body", "x"], eof), false)
+  assert.equal(retryableRead(["api", "-X", "POST", "repos/o/r/labels"], eof), false)
+  assert.equal(retryableRead(["pr", "list"], { stderr: "HTTP 404: Not Found" }), false)
 })

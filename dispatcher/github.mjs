@@ -49,3 +49,14 @@ export function commentsSince(comments) {
     .map((c) => `@${c.author?.login ?? "unknown"} (${c.createdAt}):\n${c.body}`)
     .join("\n\n")
 }
+
+// GitHub's API drops connections now and then. Only reads are retried, so a write is never sent
+// twice.
+const transientError =
+  /EOF|TLS handshake timeout|ECONNRESET|connection reset|i\/o timeout|502|503|504/
+export function retryableRead(args, error) {
+  const read =
+    ["list", "view"].includes(args[1]) ||
+    (args[0] === "api" && !args.some((a) => ["-X", "--method", "-f", "-F", "--field"].includes(a)))
+  return read && transientError.test(`${error.stderr ?? ""} ${error.message}`)
+}
