@@ -1,5 +1,5 @@
 // Receives GitHub webhooks and runs a dispatcher pass after each burst of relevant events.
-// Runs one pass at start too, to catch up on anything that changed while it was down.
+// Runs one pass at start and every few minutes too, to catch up on events it missed.
 import { createServer } from "node:http"
 import { runPass } from "./dispatch.mjs"
 import { createScheduler, relevantEvents, validSignature } from "./trigger.mjs"
@@ -54,3 +54,6 @@ createServer((req, res) => {
   log(`listening on :${port}`)
   scheduler.schedule()
 })
+
+// Webhooks are lost while the tunnel is down, so a pass also runs every few minutes.
+setInterval(() => scheduler.schedule(), Number(process.env.PASS_INTERVAL_MS ?? 10 * 60_000))
