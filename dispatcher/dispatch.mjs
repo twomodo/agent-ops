@@ -59,7 +59,7 @@ function openPullRequests() {
     "--limit",
     "100",
     "--json",
-    "number,title,body,labels,isDraft,headRefName,headRefOid,comments,closingIssuesReferences,statusCheckRollup",
+    "number,title,body,labels,isDraft,headRefName,headRefOid,comments,closingIssuesReferences,statusCheckRollup,mergeable",
   )
 }
 
@@ -95,8 +95,7 @@ function reviews(pr) {
 
 function dependenciesOpen(issue) {
   return dependencyRefs(issue.body).some(
-    (n) =>
-      ghRun(["api", `repos/${config.repository}/issues/${n}`, "--jq", ".state"]) !== "closed",
+    (n) => ghRun(["api", `repos/${config.repository}/issues/${n}`, "--jq", ".state"]) !== "closed",
   )
 }
 
@@ -116,13 +115,18 @@ function chooseJobs() {
   const linked = new Set(prs.flatMap((p) => p.closingIssuesReferences.map((i) => i.number)))
   let migrationBusy = inProgress.some((i) => addsMigration(i.body))
   const jobs = []
+  // GitHub runs no CI on a pull request that conflicts with main, so nothing would happen to it.
+  const conflicts = prs.filter(
+    (p) => agentOf(p) && p.mergeable === "CONFLICTING" && !labelNames(p).includes("needs-owner"),
+  )
+  const workable = prs.filter((p) => p.mergeable !== "CONFLICTING")
   // Agents the owner drives by hand (jobs without "implement") still review automatically.
   const may = (agent, kind) =>
     (config.agents[agent].jobs ?? ["implement", "review", "fix"]).includes(kind)
 
   for (const agent of enabled) {
     if (busy.has(agent)) continue
-    const fix = prs.find(
+    const fix = workable.find(
       (p) =>
         may(agent, "fix") &&
         !p.isDraft &&
@@ -135,7 +139,7 @@ function chooseJobs() {
       continue
     }
 
-    const review = prs.find((p) => {
+    const review = workable.find((p) => {
       const author = agentOf(p)
       if (
         !may(agent, "review") ||
@@ -169,7 +173,7 @@ function chooseJobs() {
       jobs.push({ kind: "implement", agent, issue })
     }
   }
-  return jobs
+  return { jobs, conflicts }
 }
 
 // ---- running an agent --------------------------------------------------------------------------
@@ -191,8 +195,10 @@ async function runAgent(agent, text, cwd, logFile, title) {
     text,
     timeoutMs: config.timeoutMinutes * 60_000,
     onStart: (id) => appendFileSync(logFile, `session ${id}\n`),
-    // The answer ends with SUBJECT or starts with BLOCKED (parseResult); anything else is a pause.
-    accept: (text) => /^SUBJECT:/m.test(text) || /^BLOCKED:/.test(text),
+    // A final answer has SUBJECT or BLOCKED (parseResult) or a review VERDICT; anything else is a
+    // pause.
+    accept: (text) => /^(SUBJECT|VERDICT):/m.test(text) || /^BLOCKED:/.test(text),
+    wrapUp: { text: readFileSync(join(here, "prompts", "wrap-up.md"), "utf8"), ms: 30 * 60_000 },
   })
   appendFileSync(logFile, `${result.text}\n`)
   return result.text
@@ -396,7 +402,17 @@ async function runJob(job) {
 // at a time. The pass returns once the jobs have started; `jobs` settles when they end, and
 // onJobDone runs after each one so the caller can look for more work.
 export async function runPass({ dryRun = false, onJobDone = () => {} } = {}) {
-  const jobs = chooseJobs()
+  const { jobs, conflicts } = chooseJobs()
+  for (const pr of conflicts) {
+    log(`${dryRun ? "would flag" : "flag"} PR #${pr.number}: conflicts with main`)
+    if (dryRun) continue
+    setLabels("pr", pr.number, ["needs-owner"], [])
+    comment(
+      "pr",
+      pr.number,
+      `${marker} conflict -->\nThis pull request conflicts with \`main\`, so CI does not run and the dispatcher cannot review or fix it. Merge \`main\` into the branch and resolve the conflict, then remove \`needs-owner\`.`,
+    )
+  }
   if (jobs.length === 0) log(busy.size === 0 ? "nothing to do" : "nothing new to start")
   for (const job of jobs) {
     const target = job.issue ? `issue #${job.issue.number}` : `PR #${job.pr.number}`

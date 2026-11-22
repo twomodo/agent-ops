@@ -113,3 +113,45 @@ test("an unaccepted answer is returned when the session stays idle", async () =>
     globalThis.fetch = original
   }
 })
+
+test("at the time limit the session is stopped once and asked to wrap up", async () => {
+  const calls = []
+  let wrapped = false
+  let interrupted = false
+  const original = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(url).pathname
+    calls.push(`${init.method} ${path}`)
+    let data
+    if (path.endsWith("/session")) data = { id: "ses_4" }
+    else if (path.endsWith("/prompt")) {
+      wrapped = JSON.parse(init.body).text === "finish"
+      data = { time: { created: wrapped ? 10 : 1 } }
+    } else if (path.endsWith("/interrupt")) {
+      interrupted = true
+      data = null
+    } else if (!interrupted) data = []
+    else if (!wrapped) data = [{ type: "idle", outcome: "interrupted", time: { created: 5 } }]
+    else
+      data = [
+        { type: "idle", outcome: "succeeded", time: { created: 11 } },
+        { type: "assistant", content: [{ type: "text", text: "SUBJECT: Done" }] },
+      ]
+    return new Response(JSON.stringify({ data }))
+  }
+  try {
+    const result = await runSession({
+      agent: "coder",
+      title: "t",
+      directory: "/x",
+      text: "go",
+      timeoutMs: 0,
+      pollMs: 1,
+      wrapUp: { text: "finish", ms: 60_000 },
+    })
+    assert.deepEqual(result, { id: "ses_4", text: "SUBJECT: Done" })
+    assert.equal(calls.filter((c) => c.endsWith("/interrupt")).length, 1)
+  } finally {
+    globalThis.fetch = original
+  }
+})

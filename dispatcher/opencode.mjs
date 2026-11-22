@@ -40,7 +40,17 @@ export function finalText(messages) {
 // Starts a session with the agent in directory, sends text, and resolves with the final answer
 // once the session is idle. Rejects when it fails, is interrupted or exceeds timeoutMs.
 // A session can go idle midway and then carry on, so an answer that `accept` rejects is kept only
-// if the session stays idle for graceMs.
+// if the session stays idle for graceMs. At timeoutMs a session with `wrapUp` is stopped once and
+// asked to finish with wrapUp.text within wrapUp.ms, so the work done so far is not lost.
+// Waits up to a minute for the idle that an interrupt produces.
+async function stopped(id, since, pollMs) {
+  for (let i = 0; i < 60_000 / pollMs; i++) {
+    const messages = await api("GET", `/session/${id}/message?order=desc&limit=5`).catch(() => [])
+    if (messages.some((m) => m.type === "idle" && m.time.created >= since)) return
+    await sleep(pollMs)
+  }
+}
+
 export async function runSession({
   agent,
   title,
@@ -51,13 +61,15 @@ export async function runSession({
   pollMs = 10_000,
   accept = () => true,
   graceMs = 30 * 60_000,
+  wrapUp = null,
 }) {
   const session = await api("POST", "/session", { agent, title, location: { directory } })
   onStart?.(session.id)
   const sent = await api("POST", `/session/${session.id}/prompt`, { text })
   let since = sent.time.created
   let pending = null
-  const deadline = Date.now() + timeoutMs
+  let deadline = Date.now() + timeoutMs
+  let wrapping = wrapUp
   let failures = 0
   for (;;) {
     await sleep(pollMs)
@@ -83,7 +95,13 @@ export async function runSession({
     if (pending && Date.now() > pending.until) return pending.answer
     if (Date.now() > deadline) {
       await api("POST", `/session/${session.id}/interrupt`).catch(() => {})
-      throw new Error(`session ${session.id} timed out`)
+      if (!wrapping) throw new Error(`session ${session.id} timed out`)
+      await stopped(session.id, since, pollMs)
+      const asked = await api("POST", `/session/${session.id}/prompt`, { text: wrapping.text })
+      since = asked.time.created
+      pending = null
+      deadline = Date.now() + wrapping.ms
+      wrapping = null
     }
   }
 }
