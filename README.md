@@ -55,6 +55,13 @@ docker compose down               # stop everything
 
 On the target repository, `agent:coder` on an issue with `status:ready` hands it to the coder.
 
+When an implement job fails (time limit, dropped connection) but its OpenCode session goes on and
+ends with a `SUBJECT:` answer, open the pull request from the kept clone instead of starting over:
+
+```sh
+docker compose exec dispatcher node salvage.mjs <session id> <issue number>
+```
+
 ## Lessons from the first version (inside coralworks)
 
 - Clone from GitHub, not from the owner's checkout; run from agent-ops, not from the target repo.
