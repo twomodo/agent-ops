@@ -26,6 +26,10 @@ The dispatcher (`dispatcher/dispatch.mjs`) picks jobs by label: fix (`review:cha
 ready issue whose dependencies are closed, one migration at a time). Agents only edit the clone;
 the dispatcher commits, pushes, opens the pull request and never pushes `main`. After `maxReviewRounds` the pull request gets `needs-owner`.
 
+A pull request for an issue labeled `needs-adr` gets no agent review: the planner reviews the ADR,
+sets `review:changes` with a comment when it needs a change, and then hands it to the owner, who
+accepts it by merging.
+
 An issue lists each dependency under **Depends on** as its own line `- #123`; other text there is
 ignored. A fix also gets the owner's and collaborators' pull request comments written after the
 latest review, so a request left as a comment is done in the next fix round.

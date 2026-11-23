@@ -90,6 +90,7 @@ test("only reads that hit a dropped connection are retried", () => {
   assert.equal(retryableRead(["pr", "list", "--state", "open"], eof), true)
   assert.equal(retryableRead(["api", "repos/o/r/issues/5", "--jq", ".state"], eof), true)
   assert.equal(retryableRead(["pr", "comment", "5", "--body", "x"], eof), false)
+  assert.equal(retryableRead(["issue", "edit", "5", "--add-label", "x"], eof), true)
   assert.equal(retryableRead(["api", "-X", "POST", "repos/o/r/labels"], eof), false)
   assert.equal(retryableRead(["pr", "list"], { stderr: "HTTP 404: Not Found" }), false)
 })

@@ -54,9 +54,13 @@ export function commentsSince(comments) {
 // twice.
 const transientError =
   /EOF|TLS handshake timeout|ECONNRESET|connection reset|i\/o timeout|502|503|504/
+export const transientFailure = (error) =>
+  transientError.test(`${error.stderr ?? ""} ${error.message}`)
+
+// Reads, and label edits (adding or removing a label twice is harmless), are safe to repeat.
 export function retryableRead(args, error) {
   const read =
-    ["list", "view"].includes(args[1]) ||
+    ["list", "view", "edit"].includes(args[1]) ||
     (args[0] === "api" && !args.some((a) => ["-X", "--method", "-f", "-F", "--field"].includes(a)))
-  return read && transientError.test(`${error.stderr ?? ""} ${error.message}`)
+  return read && transientFailure(error)
 }

@@ -3,8 +3,7 @@ import { createHmac } from "node:crypto"
 import { test } from "node:test"
 import { createScheduler, validSignature } from "./trigger.mjs"
 
-const sign = (secret, body) =>
-  `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`
+const sign = (secret, body) => `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`
 
 test("accepts only a signature made with the secret over the exact body", () => {
   const body = Buffer.from('{"action":"labeled"}')

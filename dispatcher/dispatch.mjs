@@ -9,7 +9,14 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commitAndPush, pushFix, run } from "./git.mjs"
-import { checksGreen, commentsSince, dependencyRefs, marker, retryableRead } from "./github.mjs"
+import {
+  checksGreen,
+  commentsSince,
+  dependencyRefs,
+  marker,
+  retryableRead,
+  transientFailure,
+} from "./github.mjs"
 import { runSession } from "./opencode.mjs"
 import { discard } from "./workdir.mjs"
 
@@ -113,6 +120,11 @@ function chooseJobs() {
   const inProgress = issues("status:in-progress")
   const ready = issues("status:ready").sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   const linked = new Set(prs.flatMap((p) => p.closingIssuesReferences.map((i) => i.number)))
+  // The planner reviews ADR pull requests and the owner accepts them by merging; no agent review.
+  const adrIssues = new Set(
+    inProgress.filter((i) => labelNames(i).includes("needs-adr")).map((i) => i.number),
+  )
+  const isAdr = (p) => p.closingIssuesReferences.some((i) => adrIssues.has(i.number))
   let migrationBusy = inProgress.some((i) => addsMigration(i.body))
   const jobs = []
   // GitHub runs no CI on a pull request that conflicts with main, so nothing would happen to it.
@@ -150,6 +162,7 @@ function chooseJobs() {
         return false
       const names = labelNames(p)
       if (names.includes("review:changes") || names.includes("needs-owner")) return false
+      if (isAdr(p)) return false
       // Review only a commit whose CI has finished green; a check_suite event brings us back.
       if (!checksGreen(p.statusCheckRollup)) return false
       return !reviews(p).some((r) => r.sha === p.headRefOid)
@@ -275,12 +288,7 @@ async function implement({ agent, issue }, logFile) {
     )
     return
   }
-  gh(
-    "pr",
-    "create",
-    "--base",
-    "main",
-    "--head",
+  openPullRequest(
     branch,
     "--title",
     result.subject,
@@ -289,6 +297,21 @@ async function implement({ agent, issue }, logFile) {
     "--body",
     `${result.description}\n\nCloses #${issue.number}\n\nImplemented by \`agent:${agent}\` through the agent dispatcher.`,
   )
+}
+
+// Creating a pull request is not idempotent, so after a dropped connection it is retried only
+// when GitHub shows no open pull request for the branch.
+function openPullRequest(branch, ...args) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return gh("pr", "create", "--base", "main", "--head", branch, ...args)
+    } catch (error) {
+      if (attempt >= 4 || !transientFailure(error)) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5_000 * attempt)
+      const open = ghJson("pr", "list", "--state", "open", "--head", branch, "--json", "number")
+      if (open.length > 0) return
+    }
+  }
 }
 
 async function review({ agent, pr }, logFile) {

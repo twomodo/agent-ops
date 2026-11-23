@@ -39,7 +39,8 @@ createServer((req, res) => {
     const event = req.headers["x-github-event"]
     if (relevantEvents.has(event)) {
       const payload = JSON.parse(body.toString("utf8"))
-      const target = payload.issue?.number ??
+      const target =
+        payload.issue?.number ??
         payload.pull_request?.number ??
         payload.check_suite?.pull_requests?.[0]?.number ??
         "?"
