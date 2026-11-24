@@ -21,7 +21,7 @@ OpenCode agents in `opencode/agents/`, linked into `~/.config/opencode/agents/`:
 | Agent      | Model                 | Runs                                                     |
 | ---------- | --------------------- | -------------------------------------------------------- |
 | `planner`  | `claude-agent/opus`   | By hand in OpenCode Desktop; writes issues, never edits. |
-| `coder`    | `openai/gpt-6.1-sol`  | Dispatcher: `status:ready` + `agent:coder`, and fixes.   |
+| `coder`    | `claude-agent/opus`   | Dispatcher: `status:ready` + `agent:coder`, and fixes.   |
 | `reviewer` | `claude-agent/sonnet` | Dispatcher: reviews `agent:coder` pull requests.         |
 
 The dispatcher (`dispatcher/dispatch.mjs`) picks jobs by label: fix (`review:changes`), then review
