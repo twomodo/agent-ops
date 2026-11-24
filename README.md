@@ -11,6 +11,9 @@ GitHub webhook -> https://gh-<random>.twomodo.com/github
   -> OpenCode service on the host (owner's subscriptions) -> sessions show live in OpenCode Desktop
 ```
 
+The agents are moving to the Dokploy server, reachable only through Tailscale:
+[docs/dokploy.md](docs/dokploy.md). Until that is done, the setup below still applies.
+
 ## Agents
 
 OpenCode agents in `opencode/agents/`, linked into `~/.config/opencode/agents/`:
