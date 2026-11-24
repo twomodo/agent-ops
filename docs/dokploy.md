@@ -17,8 +17,8 @@ OpenCode Desktop / opencode --server (owner's computer, on the tailnet)
 
 On the Dokploy server **VPN**, not on the production server. On 2026-11-24 the production server
 had 0.7 GiB of its 11.7 GiB memory and 26 GB of its 415 GB disk free; VPN had about 8 GiB and
-115 GB free on the same 6 cores. The runner is limited to 4 CPUs and 6 GiB, and runs one job at a
-time.
+115 GB free on the same 6 cores. The runner is limited to 5 CPUs and 6 GiB, and runs one job at a
+time. With 4 CPUs one coralworks test timed out under the full `pnpm check`.
 
 Rules that keep production safe:
 
@@ -63,7 +63,17 @@ Rules that keep production safe:
    OPENCODE_PASSWORD=... opencode --server http://agent-ops:4096
    ```
 
-   In OpenCode Desktop, add the server `http://agent-ops:4096` with the same password.
+   In OpenCode Desktop, add the server `http://agent-ops:4096` with the username `opencode` and the
+   same password. MagicDNS must be on in the tailnet (Admin console → DNS) for the name to resolve.
+7. **Connect Claude Agent.** Once per home volume, in OpenCode Desktop on this server:
+   `/connect` → Claude Agent → Claude Code login. Until then OpenCode lists no `claude-agent` model,
+   and an agent whose model is missing silently runs on OpenCode's free default model instead. The
+   same through the API:
+
+   ```sh
+   curl -u opencode:$OPENCODE_PASSWORD -H 'content-type: application/json' \
+     -d '{"methodID":"claude-login"}' http://agent-ops:4096/api/integration/claude-agent/connect/external
+   ```
 
 ## Acceptance of this step
 

@@ -46,7 +46,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "4"
+          cpus: "5"
           memory: 6g
 
 volumes:
