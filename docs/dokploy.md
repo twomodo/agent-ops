@@ -30,7 +30,9 @@ Rules that keep production safe:
 
 1. **Tailscale auth key.** Admin console → Settings → Keys → Generate auth key: reusable off,
    ephemeral off, pre-approved, tagged (for example `tag:agent-ops`, defined in the policy). The key
-   is needed only for the first start; the state volume keeps the login.
+   is needed only for the first start; the state volume keeps the login. Without it the container
+   prints a new login link and restarts every minute, so do not deploy before the key is set. The
+   runner shares the network of the `tailscale` container and restarts with it.
 2. **Claude login.** On the owner's computer run `claude setup-token` and keep the token it prints.
    It lets the runner use the owner's Claude subscription without a browser. OpenCode lists the
    `claude-agent` models only once `claude` is signed in. Without the token, sign in once from the

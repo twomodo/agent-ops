@@ -14,4 +14,20 @@ agents="$HOME/.config/opencode/agents"
 mkdir -p "$agents"
 ln -sf /opt/agent-ops/agents/*.md "$agents/"
 
-exec opencode serve --hostname 0.0.0.0 --port "${OPENCODE_PORT:-4096}"
+opencode serve --hostname 0.0.0.0 --port "${OPENCODE_PORT:-4096}" &
+server=$!
+trap 'kill -TERM "$server" 2>/dev/null' TERM INT
+
+# The runner shares the network of the tailscale container. When that container restarts, this
+# one is left in a network without eth0; exit so the restart policy joins the new network.
+while kill -0 "$server" 2>/dev/null; do
+  if [ ! -e /sys/class/net/eth0 ]; then
+    echo "the network of the tailscale container is gone; restarting" >&2
+    kill -TERM "$server"
+    wait "$server" || true
+    exit 1
+  fi
+  sleep 10 &
+  wait $! || true
+done
+wait "$server"
