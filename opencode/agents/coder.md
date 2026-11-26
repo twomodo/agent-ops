@@ -1,7 +1,7 @@
 ---
 description: Implements one GitHub issue in a prepared clone; leaves changes uncommitted for the dispatcher.
 mode: primary
-model: openai/gpt-6.1-sol
+model: claude-agent/opus
 permissions:
   - action: shell
     resource: "git commit*"
