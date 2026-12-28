@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation"
 import { useTranslations } from "next-intl"
 import type * as React from "react"
 import { LocaleSwitcher } from "@/app/components/locale-switcher"
-import { Badge } from "@/components/ui/badge"
 import type { Locale } from "@/i18n/config"
 import { cn } from "@/lib/cn"
 
@@ -22,11 +21,11 @@ export function AppShell({
   const tNav = useTranslations("nav")
 
   const navItems = [
-    { href: "/", label: tNav("missionControl"), icon: Activity, enabled: true },
-    { href: "/projects", label: tNav("projects"), icon: FolderGit2, enabled: true },
-    { href: "#", label: tNav("agents"), icon: Bot, enabled: false },
-    { href: "#", label: tNav("providers"), icon: Cpu, enabled: false },
-    { href: "#", label: tNav("monitoring"), icon: LineChart, enabled: false },
+    { href: "/", label: tNav("missionControl"), icon: Activity },
+    { href: "/projects", label: tNav("projects"), icon: FolderGit2 },
+    { href: "/agents", label: tNav("agents"), icon: Bot },
+    { href: "/providers", label: tNav("providers"), icon: Cpu },
+    { href: "/monitoring", label: tNav("monitoring"), icon: LineChart },
   ]
 
   return (
@@ -45,23 +44,7 @@ export function AppShell({
         <nav className="mt-6 flex flex-1 flex-col gap-1">
           {navItems.map((item) => {
             const Icon = item.icon
-            const active = item.enabled && pathname === item.href
-            if (!item.enabled) {
-              return (
-                <div
-                  key={item.label}
-                  className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-muted-foreground/60"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="h-4 w-4" />
-                    <span>{item.label}</span>
-                  </span>
-                  <Badge variant="secondary" className="text-[10px]">
-                    {tNav("comingSoon")}
-                  </Badge>
-                </div>
-              )
-            }
+            const active = pathname === item.href
             return (
               <Link
                 key={item.href}
@@ -82,17 +65,22 @@ export function AppShell({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between gap-4 border-b border-border bg-card/30 px-6 py-3">
-          <div className="flex items-center gap-3 md:hidden">
-            <Link href="/" className="text-sm font-semibold">
-              {tApp("name")}
-            </Link>
-            <Link
-              href="/projects"
-              className="rounded-md bg-secondary px-2.5 py-1 text-xs text-secondary-foreground"
-            >
-              {tNav("projects")}
-            </Link>
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card/30 px-6 py-3">
+          <div className="flex flex-wrap items-center gap-2 md:hidden">
+            {navItems.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "rounded-md px-2.5 py-1 text-xs",
+                  pathname === item.href
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-secondary text-secondary-foreground",
+                )}
+              >
+                {item.label}
+              </Link>
+            ))}
           </div>
           <div className="hidden text-xs text-muted-foreground md:block">{tApp("tagline")}</div>
           <LocaleSwitcher currentLocale={currentLocale} />
