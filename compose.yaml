@@ -1,36 +1,123 @@
-# agent-ops: GitHub webhooks -> dispatcher -> OpenCode agents on the host.
-#   npm run setup        once: writes .env (see .env.example)
-#   docker compose up -d / docker compose logs -f dispatcher / docker compose down
+# Turnkey AgentOps Docker Compose (12-Factor, modular profiles).
+# Core services (always started): postgres, web (Next.js UI + API), worker (orchestrator).
+# Enable optional adapter services via COMPOSE_PROFILES in .env or --profile flags:
+#   opencode | openhands | litellm | langfuse | tunnel-cloudflare | tunnel-ngrok | tunnel-tailscale
 name: agent-ops
 
 services:
-  dispatcher:
-    build: ./dispatcher
+  postgres:
+    image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      PORT: "8790"
-      WEBHOOK_SECRET: ${WEBHOOK_SECRET}
-      GH_TOKEN: ${GH_TOKEN}
-      GIT_AUTHOR_NAME: ${GIT_NAME}
-      GIT_AUTHOR_EMAIL: ${GIT_EMAIL}
-      GIT_COMMITTER_NAME: ${GIT_NAME}
-      GIT_COMMITTER_EMAIL: ${GIT_EMAIL}
-      # The OpenCode service on the host runs the agents with the owner's subscriptions.
-      OPENCODE_URL: http://host.docker.internal:${OPENCODE_PORT:-49374}
-      OPENCODE_SERVICE_FILE: /run/opencode/service.json
-      # Same absolute path as on the host: the agents work in these clones on the host.
-      WORK_DIR: ${AGENT_OPS_DIR}/work
-      LOG_DIR: /app-logs
+      POSTGRES_USER: ${POSTGRES_USER:-agentops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentops}
+      POSTGRES_DB: ${POSTGRES_DB:-agentops}
     volumes:
-      - ${AGENT_OPS_DIR}/work:${AGENT_OPS_DIR}/work
-      - ./logs:/app-logs
-      - ${HOME}/.config/opencode/service.json:/run/opencode/service.json:ro
-    # 8799 on the host: coralworks e2e tests need 8790 there. The tunnel reaches dispatcher:8790.
-    ports:
-      - "127.0.0.1:8799:8790"
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agentops} -d ${POSTGRES_DB:-agentops}" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
-  tunnel:
+  web:
+    image: agent-ops:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://agentops:agentops@postgres:5432/agentops}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-dev-change-me-32-byte-secret-key}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+
+  worker:
+    image: agent-ops:local
+    command: [ "./node_modules/.bin/tsx", "src/worker/index.ts" ]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      web:
+        condition: service_started
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://agentops:agentops@postgres:5432/agentops}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-dev-change-me-32-byte-secret-key}
+      WORK_DIR: /work
+    volumes:
+      - work-data:/work
+
+  # ---- Optional Adapter Profiles ----------------------------------------------------------------
+
+  opencode-runner:
+    profiles: [ "opencode" ]
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    restart: unless-stopped
+    init: true
+    shm_size: 1gb
+    environment:
+      OPENCODE_PASSWORD: ${OPENCODE_PASSWORD:-}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      GH_TOKEN: ${GH_TOKEN:-}
+      GIT_AUTHOR_NAME: ${GIT_NAME:-AgentOps}
+      GIT_AUTHOR_EMAIL: ${GIT_EMAIL:-agentops@example.local}
+      GIT_COMMITTER_NAME: ${GIT_NAME:-AgentOps}
+      GIT_COMMITTER_EMAIL: ${GIT_EMAIL:-agentops@example.local}
+    volumes:
+      - opencode-home:/home/node
+      - work-data:/work
+
+  litellm:
+    profiles: [ "litellm" ]
+    image: ghcr.io/berriai/litellm:main-stable
+    restart: unless-stopped
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-agentops-local}
+    ports:
+      - "127.0.0.1:4000:4000"
+
+  tunnel-cloudflare:
+    profiles: [ "tunnel-cloudflare" ]
     image: cloudflare/cloudflared:2025.11.1
     restart: unless-stopped
-    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN}
-    depends_on: [dispatcher]
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN:-}
+    depends_on: [ web ]
+
+  tunnel-ngrok:
+    profiles: [ "tunnel-ngrok" ]
+    image: ngrok/ngrok:latest
+    restart: unless-stopped
+    command: http web:3000
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    depends_on: [ web ]
+
+  tunnel-tailscale:
+    profiles: [ "tunnel-tailscale" ]
+    image: tailscale/tailscale:v1.104.7
+    hostname: agent-ops
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: agent-ops
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+
+volumes:
+  postgres-data:
+  work-data:
+  opencode-home:
+  tailscale-state:

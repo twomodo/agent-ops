@@ -186,7 +186,12 @@ function chooseJobs() {
       jobs.push({ kind: "implement", agent, issue })
     }
   }
-  return { jobs, conflicts }
+  // At most maxJobs at once. Fixes and reviews go first, so a pull request does not wait behind
+  // new work; a job left out is chosen again by the next pass.
+  const free = (config.maxJobs ?? Infinity) - busy.size
+  const order = ["fix", "review", "implement"]
+  jobs.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+  return { jobs: jobs.slice(0, Math.max(free, 0)), conflicts }
 }
 
 // ---- running an agent --------------------------------------------------------------------------
@@ -404,7 +409,7 @@ async function runJob(job) {
   } catch (error) {
     log(`failed ${job.kind} ${target}: ${error.message}`)
     appendFileSync(logFile, `\nFAILED: ${error.stack}\n`)
-    const message = `${marker} error -->\nThe agent dispatcher failed on this ${job.kind} job with \`agent:${job.agent}\`: ${error.message.split("\n")[0]}\nThe owner's local log has the details.`
+    const message = `${marker} error -->\nThe agent dispatcher failed on this ${job.kind} job with \`agent:${job.agent}\`: ${error.message.split("\n")[0]}\nThe dispatcher's log has the details.`
     try {
       if (job.issue) {
         setLabels("issue", job.issue.number, ["status:blocked"], ["status:in-progress"])

@@ -1,6 +1,7 @@
 {
   "repository": "twomodo/coralworks",
   "timeoutMinutes": 150,
+  "maxJobs": 1,
   "maxReviewRounds": 5,
   "agents": {
     "coder": {

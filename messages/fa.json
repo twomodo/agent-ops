@@ -1,0 +1,73 @@
+{
+  "app": {
+    "name": "AgentOps",
+    "tagline": "کنترل‌پنل مستقل از وندور برای ارکستراسیون ایجنت‌های برنامه‌نویسی",
+    "phaseBadge": "فاز ۳ — رابط لایو"
+  },
+  "nav": {
+    "missionControl": "مرکز کنترل لایو",
+    "projects": "پروژه‌ها",
+    "agents": "نقش‌های ایجنت",
+    "providers": "پروایدرها و Runtimeها",
+    "monitoring": "مانیتورینگ",
+    "comingSoon": "به‌زودی"
+  },
+  "locale": {
+    "label": "زبان",
+    "en": "English",
+    "fa": "فارسی"
+  },
+  "missionControl": {
+    "heading": "مرکز کنترل لایو",
+    "subtitle": "جریان زنده ارکستراسیون مبتنی بر PostgreSQL LISTEN/NOTIFY و Server-Sent Events.",
+    "sseConnected": "استریم زنده متصل است",
+    "sseConnecting": "در حال اتصال...",
+    "refresh": "به‌روزرسانی",
+    "goToProjects": "مدیریت پروژه‌ها",
+    "kpi": {
+      "projects": "پروژه‌های ثبت‌شده",
+      "activeJobs": "در صف / در حال اجرا",
+      "completedJobs": "کارهای تکمیل‌شده",
+      "failedJobs": "کارهای ناموفق"
+    },
+    "liveFeedTitle": "فید فعالیت‌های زنده",
+    "liveFeedDescription": "رویدادهای وب‌هوک، اجرای دستی و پردازش Worker به صورت لحظه‌ای اینجا نمایش داده می‌شوند.",
+    "liveFeedEmpty": "منتظر رویدادهای زنده. به صفحه پروژه‌ها بروید و روی «اجرای Pass» کلیک کنید تا رویداد لحظه‌ای اینجا ظاهر شود.",
+    "queueTitle": "آخرین صف کارها",
+    "queueDescription": "آخرین کارهای ثبت‌شده در جدول job_queue دیتابیس PostgreSQL.",
+    "queueEmpty": "هنوز کاری در صف ثبت نشده است.",
+    "columns": {
+      "project": "پروژه",
+      "kind": "نوع کار",
+      "status": "وضعیت",
+      "attempts": "تلاش‌ها",
+      "createdAt": "زمان ثبت"
+    }
+  },
+  "projects": {
+    "heading": "پروژه‌ها و صف اجرا",
+    "subtitle": "مخازن GitLab یا GitHub را ثبت کنید و مستقیماً یک Pass در صف Worker ارسال کنید.",
+    "formTitle": "افزودن پروژه جدید",
+    "formDescription": "سکرت وب‌هوک با AES-256-GCM رمزنگاری و ذخیره می‌شود و هرگز در خروجی API برگردانده نمی‌شود.",
+    "slugLabel": "شناسه کوتاه (Slug)",
+    "slugPlaceholder": "agent-ops",
+    "repoLabel": "نام کامل مخزن (owner/repo)",
+    "repoPlaceholder": "ai/agent-ops",
+    "vcsLabel": "پلتفرم گیت",
+    "vcsGitlab": "GitLab",
+    "vcsGithub": "GitHub",
+    "branchLabel": "برنچ پیش‌فرض",
+    "concurrencyLabel": "حداکثر اجرای هم‌زمان",
+    "secretLabel": "سکرت وب‌هوک (اختیاری)",
+    "secretPlaceholder": "در صورت عدم نیاز خالی بگذارید",
+    "submit": "ثبت پروژه",
+    "submitting": "در حال ثبت...",
+    "listTitle": "پروژه‌های ثبت‌شده",
+    "listEmpty": "هنوز پروژه‌ای ثبت نشده است. اولین پروژه را از طریق فرم ثبت کنید.",
+    "triggerPass": "اجرای Pass",
+    "triggering": "در حال ثبت در صف...",
+    "triggeredSuccess": "کار در صف ثبت شد (شناسه: {jobId})",
+    "branchMeta": "برنچ",
+    "concurrencyMeta": "هم‌زمانی"
+  }
+}

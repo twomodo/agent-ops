@@ -4,17 +4,15 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { commitAndPush, run } from "./git.mjs"
-import { finalText } from "./opencode.mjs"
+import { authorization, finalText, url } from "./opencode.mjs"
 
 const [sessionId, number] = process.argv.slice(2)
 if (!sessionId || !number) throw new Error("usage: node salvage.mjs <session id> <issue number>")
 const config = JSON.parse(readFileSync(new URL("./agents.json", import.meta.url), "utf8"))
 const dir = join(process.env.WORK_DIR, `issue-${number}`)
-const password = JSON.parse(readFileSync(process.env.OPENCODE_SERVICE_FILE, "utf8")).password
-const response = await fetch(
-  `${process.env.OPENCODE_URL}/api/session/${sessionId}/message?order=desc&limit=20`,
-  { headers: { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}` } },
-)
+const response = await fetch(`${url}/api/session/${sessionId}/message?order=desc&limit=20`, {
+  headers: { authorization: authorization() },
+})
 const messages = (await response.json()).data
 if (messages[0]?.type !== "idle" || messages[0].outcome !== "succeeded") {
   throw new Error("the session is still running or did not succeed")
