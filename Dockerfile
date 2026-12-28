@@ -36,11 +36,12 @@ COPY --from=builder /app/src ./src
 COPY --from=builder /app/drizzle ./drizzle
 COPY --from=builder /app/drizzle.config.ts ./drizzle.config.ts
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
+COPY --from=builder /app/scripts/start-web.sh ./scripts/start-web.sh
 
-RUN mkdir -p /work && chown -R nextjs:nodejs /work
+RUN chmod +x ./scripts/start-web.sh && mkdir -p /work && chown -R nextjs:nodejs /work
 USER nextjs
 
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
-CMD ["node", "server.js"]
+CMD ["./scripts/start-web.sh"]
