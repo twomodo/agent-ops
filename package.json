@@ -1,12 +1,55 @@
 {
   "name": "agent-ops",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test dispatcher/*.test.mjs",
+    "dev": "next dev",
+    "build": "next build",
     "start": "node dispatcher/server.mjs",
+    "start:web": "next start",
+    "start:worker": "tsx src/worker/index.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "node --test dispatcher/*.test.mjs",
+    "test:core": "tsx --test src/core/**/*.test.ts",
+    "test:all": "pnpm test && pnpm test:core",
+    "check:arch": "node scripts/check-arch.mjs",
+    "check": "pnpm typecheck && pnpm lint && pnpm check:arch && pnpm test:all",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
     "dry-run": "node dispatcher/dispatch.mjs --dry-run",
     "hook": "node scripts/hook.mjs",
     "setup": "node scripts/setup.mjs"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@parcel/watcher",
+      "@swc/core",
+      "esbuild"
+    ]
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.44.0",
+    "next": "^15.3.0",
+    "next-intl": "^4.1.0",
+    "pg": "^8.15.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.25.0",
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^22.15.0",
+    "@types/pg": "^8.11.14",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "drizzle-kit": "^0.31.0",
+    "eslint": "^9.25.0",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.31.0"
   }
 }

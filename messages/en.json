@@ -1,0 +1,36 @@
+{
+  "app": {
+    "name": "AgentOps",
+    "tagline": "Vendor-neutral control plane for autonomous coding agents",
+    "phaseBadge": "Phase 1 Foundation"
+  },
+  "nav": {
+    "missionControl": "Mission Control",
+    "projects": "Projects",
+    "agents": "Agent Roles",
+    "providers": "Providers & Runtimes",
+    "monitoring": "Monitoring",
+    "settings": "Settings"
+  },
+  "home": {
+    "heading": "Mission Control",
+    "subtitle": "Hexagonal orchestration core on Next.js and PostgreSQL — ready for pluggable runtimes, tunnels, gateways, and observability.",
+    "cards": {
+      "runtimesTitle": "Agent Runtimes",
+      "runtimesBody": "OpenCode, OpenHands, Claude CLI, Codex CLI, ACP, and Native agents behind AgentRuntimePort.",
+      "providersTitle": "Gateways & Subscriptions",
+      "providersBody": "LiteLLM, OpenRouter, Ollama, plus Claude & OpenAI subscriptions with explicit fallback policies.",
+      "ingressTitle": "Ingress & Tunnels",
+      "ingressBody": "Direct reverse-proxy URL, Cloudflare Tunnel, ngrok, or Tailscale behind IngressTunnelPort.",
+      "observabilityTitle": "Monitoring & Tracing",
+      "observabilityBody": "Langfuse and OpenTelemetry sinks behind ObservabilityPort with secret redaction."
+    },
+    "healthTitle": "System Health",
+    "healthEndpointLabel": "Health check endpoint"
+  },
+  "locale": {
+    "label": "Language",
+    "en": "English",
+    "fa": "فارسی"
+  }
+}

@@ -1,6 +1,8 @@
 .env
 .git
 .local
+.next
+dist
 history
 logs
 node_modules

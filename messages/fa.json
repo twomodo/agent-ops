@@ -1,0 +1,36 @@
+{
+  "app": {
+    "name": "AgentOps",
+    "tagline": "کنترل‌پنل مستقل از وندور برای ارکستراسیون ایجنت‌های برنامه‌نویسی",
+    "phaseBadge": "فاز ۱ — زیرساخت"
+  },
+  "nav": {
+    "missionControl": "مرکز کنترل لایو",
+    "projects": "پروژه‌ها",
+    "agents": "نقش‌های ایجنت",
+    "providers": "پروایدرها و Runtimeها",
+    "monitoring": "مانیتورینگ",
+    "settings": "تنظیمات"
+  },
+  "home": {
+    "heading": "مرکز کنترل لایو",
+    "subtitle": "هسته ارکستراسیون هگزاگونال روی Next.js و PostgreSQL — آماده برای Runtimeها، تونل‌ها، گیت‌وی‌ها و مانیتورینگ پلاگین‌محور.",
+    "cards": {
+      "runtimesTitle": "Runtimeهای ایجنت",
+      "runtimesBody": "OpenCode، OpenHands، Claude CLI، Codex CLI، ACP و ایجنت داخلی پشت AgentRuntimePort.",
+      "providersTitle": "گیت‌وی‌ها و اشتراک‌ها",
+      "providersBody": "LiteLLM، OpenRouter، Ollama و اشتراک‌های Claude و OpenAI با سیاست Fallback صریح.",
+      "ingressTitle": "ورودی و تونل‌ها",
+      "ingressBody": "دامنه مستقیم، Cloudflare Tunnel، ngrok یا Tailscale پشت IngressTunnelPort.",
+      "observabilityTitle": "مانیتورینگ و ردیابی",
+      "observabilityBody": "اتصال به Langfuse و OpenTelemetry پشت ObservabilityPort با پاک‌سازی سکرت‌ها."
+    },
+    "healthTitle": "سلامت سیستم",
+    "healthEndpointLabel": "نشانی بررسی سلامت"
+  },
+  "locale": {
+    "label": "زبان",
+    "en": "English",
+    "fa": "فارسی"
+  }
+}
