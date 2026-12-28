@@ -1,4 +1,5 @@
-# agent-ops on Dokploy: the agent runner, reachable only through Tailscale. See docs/dokploy.md.
+# agent-ops on Dokploy: the agent runner, reachable only through Tailscale, and the dispatcher that
+# hands it GitHub issues and pull requests. See docs/dokploy.md.
 # Deploy it as a Docker Compose service on the agents' server, not on the production server.
 name: agent-ops
 
@@ -49,7 +50,46 @@ services:
           cpus: "5"
           memory: 6g
 
+  # Same as compose.yaml, but the agents run on the runner. The runner shares the network of the
+  # tailscale container, so the dispatcher reaches it as tailscale:4096 on this compose network.
+  dispatcher:
+    build: ./dispatcher
+    restart: unless-stopped
+    # The runner works in the clones as node, so the dispatcher makes them as node too.
+    user: node
+    depends_on: [runner]
+    environment:
+      PORT: "8790"
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET}
+      GH_TOKEN: ${GH_TOKEN}
+      GIT_AUTHOR_NAME: ${GIT_NAME}
+      GIT_AUTHOR_EMAIL: ${GIT_EMAIL}
+      GIT_COMMITTER_NAME: ${GIT_NAME}
+      GIT_COMMITTER_EMAIL: ${GIT_EMAIL}
+      OPENCODE_URL: http://tailscale:4096
+      OPENCODE_PASSWORD: ${OPENCODE_PASSWORD}
+      # The same volume at the same path as in the runner.
+      WORK_DIR: /work
+      LOG_DIR: /logs
+    volumes:
+      - work:/work
+      - logs:/logs
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
+
+  # GitHub webhooks arrive through the Cloudflare tunnel of compose.yaml: its public hostname points
+  # at http://dispatcher:8790, so the same token works here. Run only one of the two at a time.
+  tunnel:
+    image: cloudflare/cloudflared:2025.11.1
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN}
+    depends_on: [dispatcher]
+
 volumes:
+  logs:
   tailscale-state:
   home:
   work:
