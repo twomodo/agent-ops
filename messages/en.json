@@ -2,7 +2,7 @@
   "app": {
     "name": "AgentOps",
     "tagline": "Vendor-neutral control plane for autonomous coding agents",
-    "phaseBadge": "Phase 1 Foundation"
+    "phaseBadge": "Phase 3 Live UI"
   },
   "nav": {
     "missionControl": "Mission Control",
@@ -10,27 +10,64 @@
     "agents": "Agent Roles",
     "providers": "Providers & Runtimes",
     "monitoring": "Monitoring",
-    "settings": "Settings"
-  },
-  "home": {
-    "heading": "Mission Control",
-    "subtitle": "Hexagonal orchestration core on Next.js and PostgreSQL — ready for pluggable runtimes, tunnels, gateways, and observability.",
-    "cards": {
-      "runtimesTitle": "Agent Runtimes",
-      "runtimesBody": "OpenCode, OpenHands, Claude CLI, Codex CLI, ACP, and Native agents behind AgentRuntimePort.",
-      "providersTitle": "Gateways & Subscriptions",
-      "providersBody": "LiteLLM, OpenRouter, Ollama, plus Claude & OpenAI subscriptions with explicit fallback policies.",
-      "ingressTitle": "Ingress & Tunnels",
-      "ingressBody": "Direct reverse-proxy URL, Cloudflare Tunnel, ngrok, or Tailscale behind IngressTunnelPort.",
-      "observabilityTitle": "Monitoring & Tracing",
-      "observabilityBody": "Langfuse and OpenTelemetry sinks behind ObservabilityPort with secret redaction."
-    },
-    "healthTitle": "System Health",
-    "healthEndpointLabel": "Health check endpoint"
+    "comingSoon": "Soon"
   },
   "locale": {
     "label": "Language",
     "en": "English",
     "fa": "فارسی"
+  },
+  "missionControl": {
+    "heading": "Live Mission Control",
+    "subtitle": "Real-time orchestration stream powered by PostgreSQL LISTEN/NOTIFY and Server-Sent Events.",
+    "sseConnected": "Live Stream Connected",
+    "sseConnecting": "Connecting...",
+    "refresh": "Refresh",
+    "goToProjects": "Manage Projects",
+    "kpi": {
+      "projects": "Configured Projects",
+      "activeJobs": "Queued / Running",
+      "completedJobs": "Completed Jobs",
+      "failedJobs": "Failed Jobs"
+    },
+    "liveFeedTitle": "Live Activity Stream",
+    "liveFeedDescription": "Events arrive here in real time from webhooks, manual triggers, and worker claims.",
+    "liveFeedEmpty": "Waiting for live events. Go to Projects and click Trigger Pass to see an event appear immediately.",
+    "queueTitle": "Recent Job Queue",
+    "queueDescription": "Latest dispatch passes persisted in PostgreSQL.",
+    "queueEmpty": "No jobs queued yet.",
+    "columns": {
+      "project": "Project",
+      "kind": "Job Kind",
+      "status": "Status",
+      "attempts": "Attempts",
+      "createdAt": "Created"
+    }
+  },
+  "projects": {
+    "heading": "Projects & Queue",
+    "subtitle": "Register GitLab or GitHub repositories and trigger dispatch passes directly into the worker queue.",
+    "formTitle": "Add Project",
+    "formDescription": "Webhook secrets are encrypted at rest with AES-256-GCM and never returned by the API.",
+    "slugLabel": "Project Slug",
+    "slugPlaceholder": "agent-ops",
+    "repoLabel": "Repository Full Name",
+    "repoPlaceholder": "ai/agent-ops",
+    "vcsLabel": "Git Platform",
+    "vcsGitlab": "GitLab",
+    "vcsGithub": "GitHub",
+    "branchLabel": "Default Branch",
+    "concurrencyLabel": "Max Concurrent Jobs",
+    "secretLabel": "Webhook Secret (Optional)",
+    "secretPlaceholder": "Leave empty if not using webhooks yet",
+    "submit": "Create Project",
+    "submitting": "Creating...",
+    "listTitle": "Registered Projects",
+    "listEmpty": "No projects registered yet. Create your first project using the form.",
+    "triggerPass": "Trigger Pass",
+    "triggering": "Queueing...",
+    "triggeredSuccess": "Dispatch pass queued (Job ID: {jobId})",
+    "branchMeta": "Branch",
+    "concurrencyMeta": "Max Jobs"
   }
 }

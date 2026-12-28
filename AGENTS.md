@@ -41,8 +41,13 @@ AgentOps uses **Hexagonal Architecture (Ports & Adapters)** on **Next.js (App Ro
   - Never hardcode non-English text anywhere in the codebase or default docs.
   - Translated docs are only added when explicitly requested, using a locale suffix before `.md` (e.g., `docs/architecture.fa.md`), while the English file remains the canonical source of truth.
 - **UI Internationalization (i18n & RTL/LTR):**
-  - All user-facing UI text in `src/app/` MUST come from i18n translation files (`messages/en.json` as canonical default, plus optional locales such as `messages/fa.json`).
-  - Use CSS/Tailwind logical properties (`ms-*`, `me-*`, `ps-*`, `pe-*`, `text-start`, `text-end`) and respect `dir="ltr"` / `dir="rtl"` so any language renders cleanly.
+  - All user-facing UI text in `src/app/` and `src/components/` MUST come from i18n translation files (`messages/en.json` as canonical default, plus optional locales such as `messages/fa.json`).
+  - Use CSS/Tailwind logical properties (`ms-*`, `me-*`, `ps-*`, `pe-*`, `text-start`, `text-end`) and respect `dir="ltr"` / `dir="rtl"` via Radix `DirectionProvider` so any language renders cleanly.
+- **UI Design System (Strictly Enforced):**
+  - Use the repository's **shadcn/ui (Radix UI) + Tailwind CSS v4** component library in `src/components/ui/` and icons from `lucide-react`.
+  - Use semantic CSS variable tokens defined in `src/app/globals.css` (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-primary`, etc.) instead of ad-hoc raw palette colors.
+  - Use self-hosted `Inter` + `JetBrains Mono` for LTR/code and `Vazirmatn` for Persian (`fa`) via `@fontsource/*` (no external Google Fonts network dependency at build or runtime).
+  - Do not introduce competing UI component libraries (e.g., MUI, Ant Design, Chakra) without an ADR.
 - **Multi-Tenant by Default:** Every persisted resource (`projects`, `providers`, `runtimes`, `agent_roles`, `tunnels`, `runs`) must be scoped by `organization_id`. Never query or mutate across organization boundaries.
 - **Secrets Hygiene:**
   - Never log, commit, or return plaintext secrets/tokens/passwords in API responses, SSE events, or telemetry/Langfuse traces.
