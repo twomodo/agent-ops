@@ -1,10 +1,21 @@
 import type { AgentRole, ModelRef, NormalizedAgentEvent } from "@/core/domain/types"
 import { isSameModel } from "@/core/policies/dispatch-policy"
-import type { AgentRuntimePort, HealthResult, RuntimeConfig } from "@/core/ports"
+import type { AgentRuntimePort, HealthResult, ResolvedProvider, RuntimeConfig } from "@/core/ports"
 
 interface OpenCodeModel {
   providerID: string
   id: string
+}
+
+interface OpenCodeContentBlock {
+  type: string
+  text?: string
+  name?: string
+  tool?: string
+  input?: unknown
+  output?: string
+  error?: string
+  is_error?: boolean
 }
 
 interface OpenCodeMessage {
@@ -12,8 +23,13 @@ interface OpenCodeMessage {
   type: string
   outcome?: string
   model?: OpenCodeModel
+  usage?: {
+    inputTokens?: number
+    outputTokens?: number
+    costUsd?: number
+  }
   time?: { created: number }
-  content?: Array<{ type: string; text?: string; name?: string }>
+  content?: OpenCodeContentBlock[]
 }
 
 type FetchFn = typeof fetch
@@ -91,6 +107,7 @@ export class OpenCodeAdapter implements AgentRuntimePort {
     readonly runtimeConfig: RuntimeConfig
     readonly role: AgentRole
     readonly model: ModelRef
+    readonly provider?: ResolvedProvider
     readonly workspacePath: string
     readonly title: string
     readonly prompt: string
@@ -110,10 +127,21 @@ export class OpenCodeAdapter implements AgentRuntimePort {
       agent: req.role.slug,
       title: req.title,
       location: { directory: req.workspacePath },
+      systemPrompt: req.role.systemPrompt,
+      model: { providerID: req.model.providerId, modelID: req.model.modelId },
+      provider: req.provider
+        ? {
+            id: req.provider.id,
+            kind: req.provider.kind,
+            baseUrl: req.provider.baseUrl,
+            apiKey: req.provider.apiKey,
+          }
+        : undefined,
     })
 
     await this.api(req.runtimeConfig, "POST", `/session/${session.id}/prompt`, {
       text: req.prompt,
+      systemPrompt: req.role.systemPrompt,
     })
 
     return { sessionId: session.id }
@@ -160,7 +188,30 @@ export class OpenCodeAdapter implements AgentRuntimePort {
         const at = msg.time?.created ? new Date(msg.time.created).toISOString() : new Date().toISOString()
 
         if (msg.type === "assistant") {
-          const text = (msg.content ?? [])
+          const blocks = msg.content ?? []
+          for (const block of blocks) {
+            if (block.type === "tool_use" || block.type === "tool") {
+              const toolName = block.name ?? block.tool ?? "tool"
+              yield {
+                type: "tool_call",
+                tool: toolName,
+                summary: typeof block.text === "string" ? block.text : `Invoked ${toolName}`,
+                input: block.input,
+                at,
+              }
+            } else if (block.type === "tool_result") {
+              const toolName = block.name ?? block.tool ?? "tool"
+              yield {
+                type: "tool_result",
+                tool: toolName,
+                ok: !block.is_error && !block.error,
+                summary: block.error ?? block.output ?? block.text ?? "completed",
+                at,
+              }
+            }
+          }
+
+          const text = blocks
             .filter((c) => c.type === "text" && c.text)
             .map((c) => c.text)
             .join("\n")
@@ -173,6 +224,16 @@ export class OpenCodeAdapter implements AgentRuntimePort {
               model: msg.model
                 ? { providerId: msg.model.providerID, modelId: msg.model.id }
                 : undefined,
+              at,
+            }
+          }
+
+          if (msg.usage && (msg.usage.inputTokens || msg.usage.outputTokens)) {
+            yield {
+              type: "usage",
+              inputTokens: msg.usage.inputTokens,
+              outputTokens: msg.usage.outputTokens,
+              costUsd: msg.usage.costUsd,
               at,
             }
           }

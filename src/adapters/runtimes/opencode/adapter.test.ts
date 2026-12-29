@@ -51,6 +51,7 @@ test("OpenCodeAdapter refuses to start session when requested model is unavailab
 
 test("OpenCodeAdapter starts session and streams normalized assistant and idle events", async () => {
   const calls: string[] = []
+  const sessionBodies: Record<string, unknown>[] = []
   const mockFetch = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`)
@@ -60,6 +61,7 @@ test("OpenCodeAdapter starts session and streams normalized assistant and idle e
       })
     }
     if (url.endsWith("/api/session")) {
+      sessionBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>)
       return new Response(JSON.stringify({ data: { id: "sess-42" } }), { status: 200 })
     }
     if (url.endsWith("/api/session/sess-42/prompt")) {
@@ -74,8 +76,13 @@ test("OpenCodeAdapter starts session and streams normalized assistant and idle e
               id: "m1",
               type: "assistant",
               model: { providerID: "claude-agent", id: "opus" },
+              usage: { inputTokens: 120, outputTokens: 45 },
               time: { created: 150 },
-              content: [{ type: "text", text: "Done implementing." }],
+              content: [
+                { type: "tool_use", name: "edit_file", text: "Updated src/app.ts" },
+                { type: "tool_result", name: "edit_file", output: "ok" },
+                { type: "text", text: "Done implementing." },
+              ],
             },
           ],
         }),
@@ -90,21 +97,35 @@ test("OpenCodeAdapter starts session and streams normalized assistant and idle e
     runtimeConfig,
     role: coderRole,
     model: { providerId: "claude-agent", modelId: "opus" },
+    provider: {
+      id: "prov-1",
+      kind: "litellm",
+      baseUrl: "https://litellm.example.local",
+      apiKey: "sk-test",
+    },
     workspacePath: "/work/repo",
     title: "Issue #1",
     prompt: "Fix bug",
     timeoutMs: 1000,
   })
   assert.equal(started.sessionId, "sess-42")
+  assert.equal(sessionBodies[0]?.systemPrompt, "Implement issue")
+  assert.deepEqual(sessionBodies[0]?.provider, {
+    id: "prov-1",
+    kind: "litellm",
+    baseUrl: "https://litellm.example.local",
+    apiKey: "sk-test",
+  })
 
   const events = []
   for await (const ev of adapter.streamEvents(runtimeConfig, started.sessionId)) {
     events.push(ev)
   }
 
-  assert.equal(events[0]?.type, "status")
-  assert.equal(events[1]?.type, "message")
-  assert.equal(events[2]?.type, "status")
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["status", "tool_call", "tool_result", "message", "usage", "status"],
+  )
   assert.ok(calls.includes("POST /api/session"))
   assert.ok(calls.includes("POST /api/session/sess-42/prompt"))
 })
