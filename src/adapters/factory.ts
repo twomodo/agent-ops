@@ -4,6 +4,7 @@ import type {
   ObservabilityConfig,
   ObservabilityPort,
   VcsTrackerPort,
+  WorkspacePort,
 } from "@/core/ports"
 import { LangfuseAdapter } from "./observability/langfuse"
 import { NoopObservabilityAdapter } from "./observability/noop"
@@ -13,6 +14,7 @@ import { OpenHandsAdapter } from "./runtimes/openhands/adapter"
 import { AesGcmSecretStore } from "./secrets/aes-gcm"
 import { GitHubAdapter } from "./vcs/github/adapter"
 import { GitLabAdapter } from "./vcs/gitlab/adapter"
+import { LocalCloneWorkspaceAdapter } from "./workspaces/local-clone/adapter"
 
 export async function decryptJsonCredentials(
   encrypted: string | null,
@@ -52,4 +54,46 @@ export function createObservabilityAdapter(
     return new LangfuseAdapter(config)
   }
   return new NoopObservabilityAdapter()
+}
+
+export function createWorkspaceAdapter(rootDir: string): WorkspacePort {
+  return new LocalCloneWorkspaceAdapter(rootDir)
+}
+
+export function vcsWebBaseUrl(kind: VcsKind, apiBaseUrl?: string | null): string {
+  if (kind === "gitlab") {
+    const raw = (apiBaseUrl || "https://gitlab.com/api/v4").replace(/\/+$/, "")
+    return raw.replace(/\/api\/v4$/, "")
+  }
+  const raw = (apiBaseUrl || "https://api.github.com").replace(/\/+$/, "")
+  if (raw === "https://api.github.com") return "https://github.com"
+  return raw.replace(/\/api\/v3$/, "")
+}
+
+export function buildRepoCloneUrl(
+  kind: VcsKind,
+  repoFullName: string,
+  apiBaseUrl?: string | null,
+): string {
+  return `${vcsWebBaseUrl(kind, apiBaseUrl)}/${repoFullName.replace(/^\/+/, "")}.git`
+}
+
+export function buildWorkItemUrl(
+  kind: VcsKind,
+  repoFullName: string,
+  ref: string,
+  apiBaseUrl?: string | null,
+): string {
+  const base = `${vcsWebBaseUrl(kind, apiBaseUrl)}/${repoFullName.replace(/^\/+/, "")}`
+  return kind === "gitlab" ? `${base}/-/issues/${ref}` : `${base}/issues/${ref}`
+}
+
+export function buildChangeRequestUrl(
+  kind: VcsKind,
+  repoFullName: string,
+  prRef: string,
+  apiBaseUrl?: string | null,
+): string {
+  const base = `${vcsWebBaseUrl(kind, apiBaseUrl)}/${repoFullName.replace(/^\/+/, "")}`
+  return kind === "gitlab" ? `${base}/-/merge_requests/${prRef}` : `${base}/pull/${prRef}`
 }

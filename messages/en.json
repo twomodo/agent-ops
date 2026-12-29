@@ -225,6 +225,8 @@
     "inputTokens": "Input",
     "outputTokens": "Output",
     "tokensUnit": "tokens",
-    "modelLabel": "Model"
+    "modelLabel": "Model",
+    "openChangeRequest": "Open MR/PR",
+    "salvageMr": "Salvage MR"
   }
 }

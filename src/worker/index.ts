@@ -2,9 +2,11 @@ import { hostname } from "node:os"
 import { and, desc, eq } from "drizzle-orm"
 import { PostgresNotifyEventBus } from "../adapters/events/postgres-notify"
 import {
+  buildRepoCloneUrl,
   createObservabilityAdapter,
   createRuntimeAdapter,
   createVcsAdapter,
+  createWorkspaceAdapter,
   decryptJsonCredentials,
 } from "../adapters/factory"
 import { checkDatabaseHealth, closeDb, getDb, getPool } from "../adapters/persistence/postgres/client"
@@ -165,6 +167,31 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
     const runtimeKind = rtMatch.runtime.kind as RuntimeKind
     const runtime = createRuntimeAdapter(runtimeKind)
 
+    const shouldPrepareWorkspace = plan.kind === "implement" && plan.role.slug !== "planner"
+    const branchName = `agent/${plan.role.slug}/${plan.targetType}-${plan.targetRef}`.replace(
+      /[^a-zA-Z0-9/_-]/g,
+      "-",
+    )
+    let workspacePath = `${WORK_DIR}/${domainProject.slug}/${plan.targetType}-${plan.targetRef}`
+    const workspace = createWorkspaceAdapter(WORK_DIR)
+
+    if (shouldPrepareWorkspace) {
+      const repoUrl = buildRepoCloneUrl(
+        projRow.vcs.kind as VcsKind,
+        domainProject.repoFullName,
+        apiBaseUrl,
+      )
+      const prepared = await workspace.prepareClone({
+        projectSlug: domainProject.slug,
+        repoUrl,
+        workKey: `${plan.targetType}-${plan.targetRef}`,
+        baseBranch: domainProject.defaultBranch,
+        branch: branchName,
+        authToken: vcsToken,
+      })
+      workspacePath = prepared.path
+    }
+
     const [createdRun] = await db
       .insert(runs)
       .values({
@@ -174,7 +201,7 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
         runtimeId: rtMatch.runtime.id,
         kind: plan.kind,
         workItemRef: plan.targetRef,
-        workspacePath: `${WORK_DIR}/${domainProject.slug}/${plan.targetType}-${plan.targetRef}`,
+        workspacePath,
         status: "running",
         startedAt: new Date(),
       })
@@ -254,22 +281,46 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
       },
     })
 
+    let createdPrRef: string | null = null
+    if (result.status === "succeeded" && shouldPrepareWorkspace) {
+      const changed = await workspace.hasChanges(workspacePath).catch(() => false)
+      if (changed) {
+        await workspace.commitAndPush({
+          workspacePath,
+          branch: branchName,
+          message: `${plan.title}\n\nCloses #${plan.targetRef}`,
+          defaultBranch: domainProject.defaultBranch,
+          authToken: vcsToken,
+        })
+        const cr = await vcs.createChangeRequest(domainProject, {
+          title: plan.title,
+          body: `${result.finalMessage || "Automated implementation by AgentOps."}\n\nCloses #${plan.targetRef}`,
+          headBranch: branchName,
+          baseBranch: domainProject.defaultBranch,
+        })
+        createdPrRef = cr.ref
+        log(`opened change request #${cr.ref} for run ${createdRun.id}`)
+      }
+    }
+
     await db
       .update(runs)
       .set({
         status: result.status,
+        prRef: createdPrRef,
         traceUrl: result.traceUrl ?? null,
         errorMessage: result.error ?? null,
         finishedAt: new Date(),
       })
       .where(eq(runs.id, createdRun.id))
 
-    if (result.status === "succeeded" && result.finalMessage) {
+    if (result.status === "succeeded" && (result.finalMessage || createdPrRef)) {
+      const prNote = createdPrRef ? `\n\nOpened change request: #${createdPrRef}` : ""
       await vcs
         .postComment(
           domainProject,
           { type: plan.targetType, ref: plan.targetRef },
-          `<!-- agent-ops run=${createdRun.id} -->\n${result.finalMessage}`,
+          `<!-- agent-ops run=${createdRun.id} -->\n${result.finalMessage}${prNote}`,
         )
         .catch(() => {})
     } else if (result.status === "failed" && plan.targetType === "issue") {
@@ -296,6 +347,92 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
   }
 }
 
+async function processSalvageRun(job: QueuedJob): Promise<void> {
+  const runId = typeof job.payload.runId === "string" ? job.payload.runId : null
+  if (!runId) return
+
+  const db = getDb()
+  const [row] = await db
+    .select({ run: runs, project: projects, vcs: vcsConnections, role: agentRoles })
+    .from(runs)
+    .innerJoin(projects, eq(runs.projectId, projects.id))
+    .innerJoin(vcsConnections, eq(projects.vcsConnectionId, vcsConnections.id))
+    .innerJoin(agentRoles, eq(runs.agentRoleId, agentRoles.id))
+    .where(and(eq(runs.id, runId), eq(runs.organizationId, job.organizationId)))
+    .limit(1)
+
+  if (!row || !row.run.workspacePath || !row.run.workItemRef) {
+    log(`salvage skipped for run ${runId}: missing workspace or work item reference`)
+    return
+  }
+
+  const vcsCreds = await decryptJsonCredentials(row.vcs.credentialsEnc)
+  const vcsToken = vcsCreds.token ?? ""
+  if (!vcsToken) {
+    log(`salvage skipped for run ${runId}: missing VCS access token`)
+    return
+  }
+
+  const workspace = createWorkspaceAdapter(WORK_DIR)
+  const changed = await workspace.hasChanges(row.run.workspacePath)
+  if (!changed) {
+    log(`salvage skipped for run ${runId}: no workspace changes found`)
+    return
+  }
+
+  const apiBaseUrl =
+    typeof row.vcs.configJson?.apiBaseUrl === "string" ? row.vcs.configJson.apiBaseUrl : undefined
+  const vcs = createVcsAdapter(row.vcs.kind as VcsKind, vcsToken, apiBaseUrl)
+  const domainProject: Project = {
+    id: row.project.id,
+    organizationId: row.project.organizationId,
+    vcsConnectionId: row.project.vcsConnectionId,
+    slug: row.project.slug,
+    repoFullName: row.project.repoFullName,
+    defaultBranch: row.project.defaultBranch,
+    maxConcurrentJobs: row.project.maxConcurrentJobs,
+    maxReviewRounds: row.project.maxReviewRounds,
+    timeoutMinutes: row.project.timeoutMinutes,
+    enabled: row.project.enabled,
+  }
+
+  const branchName = `agent/${row.role.slug}/issue-${row.run.workItemRef}`.replace(
+    /[^a-zA-Z0-9/_-]/g,
+    "-",
+  )
+  await workspace.commitAndPush({
+    workspacePath: row.run.workspacePath,
+    branch: branchName,
+    message: `Salvage work for #${row.run.workItemRef}\n\nCloses #${row.run.workItemRef}`,
+    defaultBranch: domainProject.defaultBranch,
+    authToken: vcsToken,
+  })
+
+  const cr = await vcs.createChangeRequest(domainProject, {
+    title: `Salvage #${row.run.workItemRef}`,
+    body: `Salvaged from AgentOps run \`${row.run.id}\`.\n\nCloses #${row.run.workItemRef}`,
+    headBranch: branchName,
+    baseBranch: domainProject.defaultBranch,
+  })
+
+  await db
+    .update(runs)
+    .set({ status: "salvaged", prRef: cr.ref, finishedAt: new Date() })
+    .where(eq(runs.id, row.run.id))
+
+  await publishEvent({
+    type: "run_salvaged",
+    organizationId: domainProject.organizationId,
+    projectId: domainProject.id,
+    projectSlug: domainProject.slug,
+    repoFullName: domainProject.repoFullName,
+    runId: row.run.id,
+    prRef: cr.ref,
+    at: new Date().toISOString(),
+  })
+  log(`salvaged run ${row.run.id} -> change request #${cr.ref}`)
+}
+
 async function tick(): Promise<void> {
   const health = await checkDatabaseHealth()
   if (!health.ok) {
@@ -320,7 +457,11 @@ async function tick(): Promise<void> {
       at: new Date().toISOString(),
     })
 
-    await processDispatchPass(job)
+    if (job.kind === "salvage_run") {
+      await processSalvageRun(job)
+    } else {
+      await processDispatchPass(job)
+    }
 
     await queue.complete(job.id)
     log(`completed job ${job.id}`)
