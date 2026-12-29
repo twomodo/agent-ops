@@ -157,7 +157,11 @@
     "submitting": "در حال تست و ذخیره...",
     "listTitle": "مقصدهای متصل‌شده",
     "listEmpty": "هنوز مقصد مانیتورینگی ثبت نشده است (آداپتر Noop فعال است).",
-    "statusLabel": "وضعیت"
+    "statusLabel": "وضعیت",
+    "kpiTotalRuns": "کل اجراها",
+    "kpiSuccessRate": "نرخ موفقیت",
+    "kpiAvgDuration": "میانگین زمان اجرا",
+    "kpiTotalTokens": "مجموع توکن‌ها"
   },
   "settings": {
     "heading": "تونل‌ها، احراز هویت OIDC/SSO و Audit Log",
@@ -185,6 +189,9 @@
     "ssoEmpty": "هنوز هیچ پروایدر OIDC/SSO متصل نشده است.",
     "auditTitle": "آخرین رویدادهای Audit Log",
     "auditEmpty": "هنوز رویداد ممیزی ثبت نشده است.",
+    "membersTitle": "اعضای تیم و نقش‌های دسترسی (RBAC)",
+    "membersDesc": "مدیریت سطح دسترسی کاربران سازمان (owner، admin، member، viewer) روی عملیات تغییر API.",
+    "membersEmpty": "هنوز هیچ عضو واردشده‌ای ثبت نشده است.",
     "saving": "در حال ذخیره..."
   },
   "auth": {

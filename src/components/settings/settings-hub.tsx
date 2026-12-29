@@ -1,6 +1,6 @@
 "use client"
 
-import { Globe, KeyRound, Lock, Plus, Shield, ScrollText, Trash2 } from "lucide-react"
+import { Globe, KeyRound, Lock, Plus, Shield, ScrollText, Trash2, Users } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -33,10 +33,20 @@ interface AuditRow {
   readonly createdAt: string
 }
 
+interface MemberRow {
+  readonly membershipId: string
+  readonly userId: string
+  readonly email: string
+  readonly name: string
+  readonly locale: string
+  readonly role: string
+}
+
 export function SettingsHub(): React.ReactElement {
   const t = useTranslations("settings")
   const [tunnels, setTunnels] = useState<TunnelRow[]>([])
   const [ssoList, setSsoList] = useState<SsoRow[]>([])
+  const [members, setMembers] = useState<MemberRow[]>([])
   const [audit, setAudit] = useState<AuditRow[]>([])
   const [banner, setBanner] = useState<string | null>(null)
 
@@ -53,15 +63,32 @@ export function SettingsHub(): React.ReactElement {
   const [sSaving, setSSaving] = useState(false)
 
   const loadAll = useCallback(async () => {
-    const [tRes, sRes, aRes] = await Promise.all([
+    const [tRes, sRes, mRes, aRes] = await Promise.all([
       fetch("/api/v1/tunnels", { cache: "no-store" }),
       fetch("/api/v1/sso", { cache: "no-store" }),
+      fetch("/api/v1/members", { cache: "no-store" }),
       fetch("/api/v1/audit", { cache: "no-store" }),
     ])
     if (tRes.ok) setTunnels(((await tRes.json()) as { tunnels: TunnelRow[] }).tunnels)
     if (sRes.ok) setSsoList(((await sRes.json()) as { ssoProviders: SsoRow[] }).ssoProviders)
+    if (mRes.ok) setMembers(((await mRes.json()) as { members: MemberRow[] }).members)
     if (aRes.ok) setAudit(((await aRes.json()) as { logs: AuditRow[] }).logs)
   }, [])
+
+  async function updateMemberRole(membershipId: string, role: string) {
+    setBanner(null)
+    const res = await fetch("/api/v1/members", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ membershipId, role }),
+    })
+    if (!res.ok) {
+      const json = (await res.json()) as { error?: string }
+      setBanner(json.error ?? "Failed to update role")
+      return
+    }
+    await loadAll()
+  }
 
   useEffect(() => {
     void loadAll()
@@ -346,6 +373,48 @@ export function SettingsHub(): React.ReactElement {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-primary" />
+            {t("membersTitle")}
+          </CardTitle>
+          <CardDescription>{t("membersDesc")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {members.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{t("membersEmpty")}</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {members.map((m) => (
+                <div
+                  key={m.membershipId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/50 px-3 py-2 text-xs"
+                >
+                  <div className="text-start">
+                    <div className="font-medium text-foreground">{m.name}</div>
+                    <div className="font-mono text-[11px] text-muted-foreground">{m.email}</div>
+                  </div>
+                  <div className="w-36">
+                    <Select
+                      compact
+                      value={m.role}
+                      onChange={(nextRole) => void updateMemberRole(m.membershipId, nextRole)}
+                      options={[
+                        { value: "owner", label: "owner" },
+                        { value: "admin", label: "admin" },
+                        { value: "member", label: "member" },
+                        { value: "viewer", label: "viewer" },
+                      ]}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

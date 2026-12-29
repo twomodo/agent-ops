@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm"
 import { NextResponse } from "next/server"
 import { z } from "zod"
+import { enforceRole } from "@/adapters/auth/rbac"
 import { PostgresNotifyEventBus } from "@/adapters/events/postgres-notify"
 import { createRuntimeAdapter, decryptJsonCredentials } from "@/adapters/factory"
 import { ensureDefaultOrganization } from "@/adapters/persistence/postgres/bootstrap"
@@ -20,6 +21,9 @@ export async function POST(
   request: Request,
   context: { readonly params: Promise<{ readonly id: string }> },
 ): Promise<NextResponse> {
+  const guard = await enforceRole(request.headers, "member")
+  if (!guard.ok) return NextResponse.json({ error: guard.error }, { status: guard.status })
+
   const { id } = await context.params
   const parsed = controlSchema.safeParse(await request.json().catch(() => null))
   if (!parsed.success) {
