@@ -29,9 +29,12 @@ const coderRole: AgentRole = {
 
 test("OpenCodeAdapter refuses to start session when requested model is unavailable", async () => {
   const mockFetch = (async () =>
-    new Response(JSON.stringify({ data: [{ providerID: "opencode", id: "free-default" }] }), {
-      status: 200,
-    })) as typeof fetch
+    new Response(
+      JSON.stringify({
+        providers: [{ id: "opencode", models: { "free-default": { id: "free-default" } } }],
+      }),
+      { status: 200 },
+    )) as typeof fetch
 
   const adapter = new OpenCodeAdapter(mockFetch, 1)
   await assert.rejects(
@@ -49,50 +52,65 @@ test("OpenCodeAdapter refuses to start session when requested model is unavailab
   )
 })
 
-test("OpenCodeAdapter starts session and streams normalized assistant and idle events", async () => {
+test("OpenCodeAdapter starts session with provider/system injection and streams real v1.19 events", async () => {
   const calls: string[] = []
-  const sessionBodies: Record<string, unknown>[] = []
+  const promptBodies: Record<string, unknown>[] = []
   const mockFetch = (async (input: string | URL, init?: RequestInit) => {
-    const url = String(input)
-    calls.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`)
-    if (url.endsWith("/api/model")) {
-      return new Response(JSON.stringify({ data: [{ providerID: "claude-agent", id: "opus" }] }), {
-        status: 200,
-      })
+    const parsed = new URL(String(input))
+    calls.push(`${init?.method ?? "GET"} ${parsed.pathname}`)
+    if (parsed.pathname === "/global/health") {
+      return new Response(JSON.stringify({ healthy: true, version: "1.19.6" }), { status: 200 })
     }
-    if (url.endsWith("/api/session")) {
-      sessionBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>)
-      return new Response(JSON.stringify({ data: { id: "sess-42" } }), { status: 200 })
+    if (parsed.pathname.startsWith("/auth/") || parsed.pathname === "/config") {
+      return new Response("true", { status: 200 })
     }
-    if (url.endsWith("/api/session/sess-42/prompt")) {
-      return new Response(JSON.stringify({ data: { time: { created: 100 } } }), { status: 200 })
-    }
-    if (url.includes("/api/session/sess-42/message")) {
+    if (parsed.pathname === "/config/providers") {
       return new Response(
         JSON.stringify({
-          data: [
-            { id: "m2", type: "idle", outcome: "succeeded", time: { created: 200 } },
-            {
-              id: "m1",
-              type: "assistant",
-              model: { providerID: "claude-agent", id: "opus" },
-              usage: { inputTokens: 120, outputTokens: 45 },
-              time: { created: 150 },
-              content: [
-                { type: "tool_use", name: "edit_file", text: "Updated src/app.ts" },
-                { type: "tool_result", name: "edit_file", output: "ok" },
-                { type: "text", text: "Done implementing." },
-              ],
-            },
-          ],
+          providers: [{ id: "claude-agent", models: { opus: { id: "opus" } } }],
         }),
         { status: 200 },
       )
+    }
+    if (parsed.pathname === "/session") {
+      return new Response(JSON.stringify({ id: "ses_42" }), { status: 200 })
+    }
+    if (parsed.pathname === "/session/ses_42/prompt_async") {
+      promptBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>)
+      return new Response(null, { status: 204 })
+    }
+    if (parsed.pathname === "/session/ses_42/message") {
+      return new Response(
+        JSON.stringify([
+          {
+            info: {
+              id: "msg_1",
+              role: "assistant",
+              providerID: "claude-agent",
+              modelID: "opus",
+              tokens: { input: 120, output: 45 },
+              time: { created: 150, completed: 200 },
+            },
+            parts: [
+              { id: "p1", type: "tool", tool: "edit_file", state: { status: "running" } },
+              { id: "p2", type: "tool", tool: "edit_file", state: { status: "completed", output: "ok" } },
+              { id: "p3", type: "text", text: "Done implementing." },
+            ],
+          },
+        ]),
+        { status: 200 },
+      )
+    }
+    if (parsed.pathname === "/session/status") {
+      return new Response(JSON.stringify({ ses_42: { type: "idle" } }), { status: 200 })
     }
     return new Response("not found", { status: 404 })
   }) as typeof fetch
 
   const adapter = new OpenCodeAdapter(mockFetch, 1)
+  const health = await adapter.checkHealth(runtimeConfig)
+  assert.equal(health.ok, true)
+
   const started = await adapter.startSession({
     runtimeConfig,
     role: coderRole,
@@ -108,14 +126,10 @@ test("OpenCodeAdapter starts session and streams normalized assistant and idle e
     prompt: "Fix bug",
     timeoutMs: 1000,
   })
-  assert.equal(started.sessionId, "sess-42")
-  assert.equal(sessionBodies[0]?.systemPrompt, "Implement issue")
-  assert.deepEqual(sessionBodies[0]?.provider, {
-    id: "prov-1",
-    kind: "litellm",
-    baseUrl: "https://litellm.example.local",
-    apiKey: "sk-test",
-  })
+  assert.equal(started.sessionId, "ses_42")
+  assert.equal(promptBodies[0]?.system, "Implement issue")
+  assert.ok(calls.includes("PUT /auth/claude-agent"))
+  assert.ok(calls.includes("PATCH /config"))
 
   const events = []
   for await (const ev of adapter.streamEvents(runtimeConfig, started.sessionId)) {
@@ -126,6 +140,4 @@ test("OpenCodeAdapter starts session and streams normalized assistant and idle e
     events.map((e) => e.type),
     ["status", "tool_call", "tool_result", "message", "usage", "status"],
   )
-  assert.ok(calls.includes("POST /api/session"))
-  assert.ok(calls.includes("POST /api/session/sess-42/prompt"))
 })

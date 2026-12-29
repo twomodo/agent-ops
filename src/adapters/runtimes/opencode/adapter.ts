@@ -2,34 +2,45 @@ import type { AgentRole, ModelRef, NormalizedAgentEvent } from "@/core/domain/ty
 import { isSameModel } from "@/core/policies/dispatch-policy"
 import type { AgentRuntimePort, HealthResult, ResolvedProvider, RuntimeConfig } from "@/core/ports"
 
-interface OpenCodeModel {
-  providerID: string
-  id: string
+interface OpenCodeProviderEntry {
+  readonly id: string
+  readonly models?: Record<string, { readonly id?: string; readonly name?: string }>
 }
 
-interface OpenCodeContentBlock {
-  type: string
-  text?: string
-  name?: string
-  tool?: string
-  input?: unknown
-  output?: string
-  error?: string
-  is_error?: boolean
-}
-
-interface OpenCodeMessage {
-  id?: string
-  type: string
-  outcome?: string
-  model?: OpenCodeModel
-  usage?: {
-    inputTokens?: number
-    outputTokens?: number
-    costUsd?: number
+interface OpenCodePart {
+  readonly id?: string
+  readonly type: string
+  readonly text?: string
+  readonly tool?: string
+  readonly state?: {
+    readonly status?: string
+    readonly input?: unknown
+    readonly output?: string
+    readonly error?: string
   }
-  time?: { created: number }
-  content?: OpenCodeContentBlock[]
+}
+
+interface OpenCodeMessageRecord {
+  readonly info: {
+    readonly id: string
+    readonly role: "user" | "assistant"
+    readonly providerID?: string
+    readonly modelID?: string
+    readonly cost?: number
+    readonly tokens?: {
+      readonly input?: number
+      readonly output?: number
+    }
+    readonly time?: {
+      readonly created?: number
+      readonly completed?: number
+    }
+  }
+  readonly parts?: ReadonlyArray<OpenCodePart>
+}
+
+interface OpenCodeSessionStatus {
+  readonly type: "idle" | "busy" | "retry"
 }
 
 type FetchFn = typeof fetch
@@ -39,13 +50,20 @@ export class OpenCodeAdapter implements AgentRuntimePort {
 
   constructor(
     private readonly fetchFn: FetchFn = fetch,
-    private readonly pollIntervalMs = 5_000,
+    private readonly pollIntervalMs = 3_000,
   ) {}
 
   private authHeader(config: RuntimeConfig): string {
-    const password = config.credentials?.password ?? process.env.OPENCODE_PASSWORD ?? ""
+    const password =
+      config.credentials?.password ??
+      config.credentials?.token ??
+      process.env.OPENCODE_SERVER_PASSWORD ??
+      process.env.OPENCODE_PASSWORD ??
+      ""
     if (!password) {
-      throw new Error("OpenCode runtime requires a password in credentials.password or OPENCODE_PASSWORD")
+      throw new Error(
+        "OpenCode runtime requires a password in credentials.password or OPENCODE_SERVER_PASSWORD",
+      )
     }
     return "Basic " + Buffer.from(`opencode:${password}`).toString("base64")
   }
@@ -64,7 +82,7 @@ export class OpenCodeAdapter implements AgentRuntimePort {
     path: string,
     body?: unknown,
   ): Promise<T> {
-    const response = await this.fetchFn(`${this.endpoint(config)}/api${path}`, {
+    const response = await this.fetchFn(`${this.endpoint(config)}${path}`, {
       method,
       headers: {
         authorization: this.authHeader(config),
@@ -76,13 +94,20 @@ export class OpenCodeAdapter implements AgentRuntimePort {
       throw new Error(`OpenCode ${method} ${path}: ${response.status} ${await response.text()}`)
     }
     const text = await response.text()
-    return (text ? (JSON.parse(text) as { data: T }).data : undefined) as T
+    return (text ? JSON.parse(text) : undefined) as T
   }
 
   async checkHealth(config: RuntimeConfig): Promise<HealthResult> {
     try {
-      const models = await this.listModels(config)
-      return { ok: true, details: `${models.length} models available` }
+      const health = await this.api<{ healthy?: boolean; version?: string }>(
+        config,
+        "GET",
+        "/global/health",
+      )
+      if (!health?.healthy) {
+        return { ok: false, details: "OpenCode reported unhealthy" }
+      }
+      return { ok: true, details: `OpenCode v${health.version ?? "unknown"} healthy` }
     } catch (error) {
       return {
         ok: false,
@@ -93,14 +118,30 @@ export class OpenCodeAdapter implements AgentRuntimePort {
 
   async listModels(
     config: RuntimeConfig,
-  ): Promise<ReadonlyArray<{ readonly providerId: string; readonly modelId: string; readonly available: boolean }>> {
-    const raw = await this.api<OpenCodeModel[] | { items?: OpenCodeModel[] }>(config, "GET", "/model")
-    const list = Array.isArray(raw) ? raw : (raw?.items ?? [])
-    return list.map((m) => ({
-      providerId: m.providerID,
-      modelId: m.id,
-      available: true,
-    }))
+  ): Promise<
+    ReadonlyArray<{
+      readonly providerId: string
+      readonly modelId: string
+      readonly available: boolean
+    }>
+  > {
+    const raw = await this.api<{ providers?: OpenCodeProviderEntry[] }>(
+      config,
+      "GET",
+      "/config/providers",
+    )
+    const out: Array<{ readonly providerId: string; readonly modelId: string; readonly available: boolean }> = []
+    for (const provider of raw?.providers ?? []) {
+      const models = provider.models ?? {}
+      for (const [key, m] of Object.entries(models)) {
+        out.push({
+          providerId: provider.id,
+          modelId: m.id ?? key,
+          available: true,
+        })
+      }
+    }
+    return out
   }
 
   async startSession(req: {
@@ -113,36 +154,54 @@ export class OpenCodeAdapter implements AgentRuntimePort {
     readonly prompt: string
     readonly timeoutMs: number
   }): Promise<{ readonly sessionId: string }> {
-    const offered = await this.listModels(req.runtimeConfig)
-    const available = offered.some(
-      (m) => m.available && isSameModel(req.model, { providerId: m.providerId, modelId: m.modelId }),
-    )
-    if (!available) {
-      throw new Error(
-        `Model ${req.model.providerId}/${req.model.modelId} is not available on OpenCode runtime ${req.runtimeConfig.id}`,
-      )
+    if (req.provider?.apiKey) {
+      await this.api(req.runtimeConfig, "PUT", `/auth/${encodeURIComponent(req.model.providerId)}`, {
+        type: "api",
+        key: req.provider.apiKey,
+      }).catch(() => {})
+    }
+    if (req.provider?.baseUrl) {
+      await this.api(req.runtimeConfig, "PATCH", "/config", {
+        provider: {
+          [req.model.providerId]: {
+            options: {
+              baseURL: req.provider.baseUrl,
+              ...(req.provider.apiKey ? { apiKey: req.provider.apiKey } : {}),
+            },
+          },
+        },
+      }).catch(() => {})
     }
 
-    const session = await this.api<{ id: string }>(req.runtimeConfig, "POST", "/session", {
-      agent: req.role.slug,
+    const offered = await this.listModels(req.runtimeConfig)
+    if (offered.length > 0) {
+      const available = offered.some(
+        (m) =>
+          m.available && isSameModel(req.model, { providerId: m.providerId, modelId: m.modelId }),
+      )
+      if (!available) {
+        throw new Error(
+          `Model ${req.model.providerId}/${req.model.modelId} is not available on OpenCode runtime ${req.runtimeConfig.id}`,
+        )
+      }
+    }
+
+    const dirQuery = `?directory=${encodeURIComponent(req.workspacePath)}`
+    const session = await this.api<{ id: string }>(req.runtimeConfig, "POST", `/session${dirQuery}`, {
       title: req.title,
-      location: { directory: req.workspacePath },
-      systemPrompt: req.role.systemPrompt,
-      model: { providerID: req.model.providerId, modelID: req.model.modelId },
-      provider: req.provider
-        ? {
-            id: req.provider.id,
-            kind: req.provider.kind,
-            baseUrl: req.provider.baseUrl,
-            apiKey: req.provider.apiKey,
-          }
-        : undefined,
+      model: { providerID: req.model.providerId, id: req.model.modelId },
     })
 
-    await this.api(req.runtimeConfig, "POST", `/session/${session.id}/prompt`, {
-      text: req.prompt,
-      systemPrompt: req.role.systemPrompt,
-    })
+    await this.api(
+      req.runtimeConfig,
+      "POST",
+      `/session/${encodeURIComponent(session.id)}/prompt_async${dirQuery}`,
+      {
+        model: { providerID: req.model.providerId, modelID: req.model.modelId },
+        system: req.role.systemPrompt,
+        parts: [{ type: "text", text: req.prompt }],
+      },
+    )
 
     return { sessionId: session.id }
   }
@@ -157,13 +216,17 @@ export class OpenCodeAdapter implements AgentRuntimePort {
     yield { type: "status", status: "running", at: new Date().toISOString() }
 
     for (;;) {
-      let messages: OpenCodeMessage[]
+      let messages: OpenCodeMessageRecord[]
+      let statuses: Record<string, OpenCodeSessionStatus>
       try {
-        messages = await this.api<OpenCodeMessage[]>(
-          runtimeConfig,
-          "GET",
-          `/session/${sessionId}/message?order=desc&limit=50`,
-        )
+        ;[messages, statuses] = await Promise.all([
+          this.api<OpenCodeMessageRecord[]>(
+            runtimeConfig,
+            "GET",
+            `/session/${encodeURIComponent(sessionId)}/message`,
+          ),
+          this.api<Record<string, OpenCodeSessionStatus>>(runtimeConfig, "GET", "/session/status"),
+        ])
         failures = 0
       } catch (error) {
         if (++failures >= 5) {
@@ -179,76 +242,72 @@ export class OpenCodeAdapter implements AgentRuntimePort {
         continue
       }
 
-      const chronological = [...messages].reverse()
-      for (const msg of chronological) {
-        const key = msg.id ?? `${msg.type}:${msg.time?.created ?? ""}`
-        if (seen.has(key)) continue
-        seen.add(key)
+      for (const msg of messages ?? []) {
+        if (msg.info.role !== "assistant") continue
+        const at = msg.info.time?.created
+          ? new Date(msg.info.time.created).toISOString()
+          : new Date().toISOString()
 
-        const at = msg.time?.created ? new Date(msg.time.created).toISOString() : new Date().toISOString()
+        for (const part of msg.parts ?? []) {
+          const partKey = `${msg.info.id}:${part.id ?? part.type}:${part.state?.status ?? ""}`
+          if (seen.has(partKey)) continue
 
-        if (msg.type === "assistant") {
-          const blocks = msg.content ?? []
-          for (const block of blocks) {
-            if (block.type === "tool_use" || block.type === "tool") {
-              const toolName = block.name ?? block.tool ?? "tool"
-              yield {
-                type: "tool_call",
-                tool: toolName,
-                summary: typeof block.text === "string" ? block.text : `Invoked ${toolName}`,
-                input: block.input,
-                at,
-              }
-            } else if (block.type === "tool_result") {
-              const toolName = block.name ?? block.tool ?? "tool"
+          if (part.type === "tool" && part.tool) {
+            seen.add(partKey)
+            if (part.state?.status === "completed" || part.state?.status === "error") {
               yield {
                 type: "tool_result",
-                tool: toolName,
-                ok: !block.is_error && !block.error,
-                summary: block.error ?? block.output ?? block.text ?? "completed",
+                tool: part.tool,
+                ok: part.state.status === "completed",
+                summary: part.state.error ?? part.state.output ?? part.state.status,
+                at,
+              }
+            } else {
+              yield {
+                type: "tool_call",
+                tool: part.tool,
+                summary: `Invoked ${part.tool}`,
+                input: part.state?.input,
                 at,
               }
             }
-          }
-
-          const text = blocks
-            .filter((c) => c.type === "text" && c.text)
-            .map((c) => c.text)
-            .join("\n")
-            .trim()
-          if (text) {
+          } else if (part.type === "text" && part.text && msg.info.time?.completed) {
+            seen.add(partKey)
             yield {
               type: "message",
               role: "assistant",
-              text,
-              model: msg.model
-                ? { providerId: msg.model.providerID, modelId: msg.model.id }
-                : undefined,
+              text: part.text.trim(),
+              model:
+                msg.info.providerID && msg.info.modelID
+                  ? { providerId: msg.info.providerID, modelId: msg.info.modelID }
+                  : undefined,
               at,
             }
           }
-
-          if (msg.usage && (msg.usage.inputTokens || msg.usage.outputTokens)) {
-            yield {
-              type: "usage",
-              inputTokens: msg.usage.inputTokens,
-              outputTokens: msg.usage.outputTokens,
-              costUsd: msg.usage.costUsd,
-              at,
-            }
-          }
-        } else if (msg.type === "idle") {
-          yield { type: "status", status: "idle", at }
-          if (msg.outcome && msg.outcome !== "succeeded") {
-            yield {
-              type: "error",
-              message: `Session ${sessionId} ended with outcome: ${msg.outcome}`,
-              recoverable: false,
-              at,
-            }
-          }
-          return
         }
+
+        const usageKey = `${msg.info.id}:usage`
+        if (
+          msg.info.time?.completed &&
+          !seen.has(usageKey) &&
+          msg.info.tokens &&
+          (msg.info.tokens.input || msg.info.tokens.output)
+        ) {
+          seen.add(usageKey)
+          yield {
+            type: "usage",
+            inputTokens: msg.info.tokens.input,
+            outputTokens: msg.info.tokens.output,
+            costUsd: msg.info.cost,
+            at,
+          }
+        }
+      }
+
+      const status = statuses?.[sessionId]
+      if (!status || status.type === "idle") {
+        yield { type: "status", status: "idle", at: new Date().toISOString() }
+        return
       }
 
       await new Promise((r) => setTimeout(r, this.pollIntervalMs))
@@ -256,10 +315,15 @@ export class OpenCodeAdapter implements AgentRuntimePort {
   }
 
   async sendMessage(runtimeConfig: RuntimeConfig, sessionId: string, text: string): Promise<void> {
-    await this.api(runtimeConfig, "POST", `/session/${sessionId}/prompt`, { text })
+    await this.api(
+      runtimeConfig,
+      "POST",
+      `/session/${encodeURIComponent(sessionId)}/prompt_async`,
+      { parts: [{ type: "text", text }] },
+    )
   }
 
   async interrupt(runtimeConfig: RuntimeConfig, sessionId: string): Promise<void> {
-    await this.api(runtimeConfig, "POST", `/session/${sessionId}/interrupt`)
+    await this.api(runtimeConfig, "POST", `/session/${encodeURIComponent(sessionId)}/abort`)
   }
 }

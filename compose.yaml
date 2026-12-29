@@ -67,16 +67,13 @@ services:
     init: true
     shm_size: 1gb
     environment:
-      OPENCODE_PASSWORD: ${OPENCODE_PASSWORD:-}
-      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
-      GH_TOKEN: ${GH_TOKEN:-}
-      GIT_AUTHOR_NAME: ${GIT_NAME:-AgentOps}
-      GIT_AUTHOR_EMAIL: ${GIT_EMAIL:-agentops@example.local}
-      GIT_COMMITTER_NAME: ${GIT_NAME:-AgentOps}
-      GIT_COMMITTER_EMAIL: ${GIT_EMAIL:-agentops@example.local}
+      OPENCODE_SERVER_PASSWORD: ${OPENCODE_SERVER_PASSWORD:-${OPENCODE_PASSWORD:-dev-opencode-password}}
+      OPENCODE_PORT: 4096
     volumes:
       - opencode-home:/home/node
       - work-data:/work
+    ports:
+      - "127.0.0.1:4096:4096"
 
   litellm:
     profiles: [ "litellm" ]
