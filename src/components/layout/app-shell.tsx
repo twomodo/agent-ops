@@ -1,13 +1,37 @@
 "use client"
 
-import { Activity, Bot, Cpu, FolderGit2, LineChart, Settings, Terminal } from "lucide-react"
+import {
+  Activity,
+  Bot,
+  Cpu,
+  FolderGit2,
+  KeyRound,
+  LineChart,
+  LogOut,
+  Settings,
+  Terminal,
+  UserCircle2,
+} from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useTranslations } from "next-intl"
-import type * as React from "react"
+import { useEffect, useState } from "react"
 import { LocaleSwitcher } from "@/app/components/locale-switcher"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import type { Locale } from "@/i18n/config"
 import { cn } from "@/lib/cn"
+
+interface AuthMeState {
+  readonly authRequired: boolean
+  readonly authenticated: boolean
+  readonly oidcConfigured: boolean
+  readonly user: {
+    readonly email: string
+    readonly name: string
+    readonly role: string
+  } | null
+}
 
 export function AppShell({
   currentLocale,
@@ -19,6 +43,32 @@ export function AppShell({
   const pathname = usePathname()
   const tApp = useTranslations("app")
   const tNav = useTranslations("nav")
+  const tAuth = useTranslations("auth")
+  const [auth, setAuth] = useState<AuthMeState | null>(null)
+
+  useEffect(() => {
+    let active = true
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<AuthMeState>) : null))
+      .then((data) => {
+        if (active && data) setAuth(data)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [pathname])
+
+  if (pathname === "/login") {
+    return (
+      <div className="flex min-h-screen flex-col bg-background text-foreground">
+        <header className="flex items-center justify-end border-b border-border bg-card/30 px-6 py-3">
+          <LocaleSwitcher currentLocale={currentLocale} />
+        </header>
+        <main className="flex-1">{children}</main>
+      </div>
+    )
+  }
 
   const navItems = [
     { href: "/", label: tNav("missionControl"), icon: Activity },
@@ -84,7 +134,33 @@ export function AppShell({
             ))}
           </div>
           <div className="hidden text-xs text-muted-foreground md:block">{tApp("tagline")}</div>
-          <LocaleSwitcher currentLocale={currentLocale} />
+          <div className="flex items-center gap-3">
+            {auth?.authenticated && auth.user ? (
+              <div className="flex items-center gap-2">
+                <span className="hidden items-center gap-1.5 text-xs text-foreground sm:inline-flex">
+                  <UserCircle2 className="h-4 w-4 text-primary" />
+                  <span>{auth.user.name}</span>
+                  <Badge variant="secondary" className="font-mono text-[10px]">
+                    {auth.user.role}
+                  </Badge>
+                </span>
+                <Button asChild variant="outline" size="sm">
+                  <a href="/api/auth/logout">
+                    <LogOut className="h-3.5 w-3.5" />
+                    {tAuth("signOut")}
+                  </a>
+                </Button>
+              </div>
+            ) : auth?.oidcConfigured ? (
+              <Button asChild variant="outline" size="sm">
+                <a href="/api/auth/login">
+                  <KeyRound className="h-3.5 w-3.5" />
+                  {tAuth("signInShort")}
+                </a>
+              </Button>
+            ) : null}
+            <LocaleSwitcher currentLocale={currentLocale} />
+          </div>
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 p-6">{children}</main>
