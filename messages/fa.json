@@ -69,7 +69,13 @@
     "triggering": "در حال ثبت در صف...",
     "triggeredSuccess": "کار در صف ثبت شد (شناسه: {jobId})",
     "branchMeta": "برنچ",
-    "concurrencyMeta": "هم‌زمانی"
+    "concurrencyMeta": "هم‌زمانی",
+    "dryRunPreview": "پیش‌نمایش صف (Dry-Run)",
+    "previewTitle": "پیش‌نمایش صف اجرا (Dry-Run)",
+    "previewCounts": "{issues} ایشوی باز • {prs} MR/PR باز",
+    "previewRunnable": "آماده اجرا در نوبت بعدی",
+    "previewNoneRunnable": "در حال حاضر مورد آماده اجرایی وجود ندارد.",
+    "previewBlocked": "مسدودشده / در انتظار"
   },
   "providersHub": {
     "heading": "پروایدرها و Runtimeهای ایجنت",

@@ -1,6 +1,6 @@
 "use client"
 
-import { FolderGit2, GitBranch, Lock, Play, Plus, PlugZap, Power, Trash2, Webhook } from "lucide-react"
+import { Eye, FolderGit2, GitBranch, Lock, Play, Plus, PlugZap, Power, Trash2, Webhook } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -21,6 +21,26 @@ interface ProjectRow {
   readonly enabled: boolean
 }
 
+interface QueuePreviewData {
+  readonly openIssuesCount: number
+  readonly openPrsCount: number
+  readonly planned: ReadonlyArray<{
+    readonly kind: string
+    readonly targetType: string
+    readonly targetRef: string
+    readonly title: string
+    readonly roleSlug: string
+    readonly roleName: string
+  }>
+  readonly blocked: ReadonlyArray<{
+    readonly targetType: string
+    readonly targetRef: string
+    readonly title: string
+    readonly reason: string
+    readonly blockedBy: ReadonlyArray<number>
+  }>
+}
+
 export function ProjectsManager(): React.ReactElement {
   const t = useTranslations("projects")
   const tc = useTranslations("common")
@@ -35,6 +55,7 @@ export function ProjectsManager(): React.ReactElement {
   const [webhookSecret, setWebhookSecret] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [previews, setPreviews] = useState<Record<string, QueuePreviewData>>({})
   const [feedback, setFeedback] = useState<{ readonly type: "ok" | "err"; readonly text: string } | null>(
     null,
   )
@@ -96,6 +117,22 @@ export function ProjectsManager(): React.ReactElement {
         return
       }
       setFeedback({ type: "ok", text: t("triggeredSuccess", { jobId: json.jobId.slice(0, 8) }) })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleDryRun(projectId: string) {
+    setBusyId(projectId)
+    setFeedback(null)
+    try {
+      const res = await fetch(`/api/v1/projects/${projectId}/queue-preview`, { cache: "no-store" })
+      const json = (await res.json()) as QueuePreviewData & { error?: string }
+      if (!res.ok) {
+        setFeedback({ type: "err", text: json.error ?? "Failed to preview queue" })
+        return
+      }
+      setPreviews((prev) => ({ ...prev, [projectId]: json }))
     } finally {
       setBusyId(null)
     }
@@ -362,6 +399,15 @@ export function ProjectsManager(): React.ReactElement {
                         size="sm"
                         variant="outline"
                         disabled={busyId === p.id}
+                        onClick={() => void handleDryRun(p.id)}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        {t("dryRunPreview")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === p.id}
                         onClick={() => void handleTest(p.id)}
                       >
                         <PlugZap className="h-3.5 w-3.5" />
@@ -396,6 +442,77 @@ export function ProjectsManager(): React.ReactElement {
                         {tc("delete")}
                       </Button>
                     </div>
+
+                    {(() => {
+                      const preview = previews[p.id]
+                      if (!preview) return null
+                      return (
+                        <div className="mt-1 flex flex-col gap-2.5 rounded-lg border border-border/80 bg-muted/30 p-3 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-medium text-foreground">{t("previewTitle")}</span>
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              {t("previewCounts", {
+                                issues: preview.openIssuesCount,
+                                prs: preview.openPrsCount,
+                              })}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-col gap-1.5">
+                            <span className="text-[11px] font-medium text-success">
+                              {t("previewRunnable")} ({preview.planned.length})
+                            </span>
+                            {preview.planned.length === 0 ? (
+                              <p className="text-[11px] text-muted-foreground">{t("previewNoneRunnable")}</p>
+                            ) : (
+                              preview.planned.map((item) => (
+                                <div
+                                  key={`${item.kind}-${item.targetRef}`}
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-success/30 bg-success/5 px-2.5 py-1.5"
+                                >
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Badge variant="success" className="font-mono text-[10px]">
+                                      {item.kind}
+                                    </Badge>
+                                    <span className="font-mono text-[11px]">#{item.targetRef}</span>
+                                    <span className="text-foreground">{item.title}</span>
+                                  </div>
+                                  <Badge variant="secondary" className="font-mono text-[10px]">
+                                    @{item.roleSlug}
+                                  </Badge>
+                                </div>
+                              ))
+                            )}
+                          </div>
+
+                          {preview.blocked.length > 0 && (
+                            <div className="flex flex-col gap-1.5">
+                              <span className="text-[11px] font-medium text-muted-foreground">
+                                {t("previewBlocked")} ({preview.blocked.length})
+                              </span>
+                              {preview.blocked.slice(0, 8).map((item) => (
+                                <div
+                                  key={`${item.targetType}-${item.targetRef}`}
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 bg-background/60 px-2.5 py-1.5"
+                                >
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono text-[11px] text-muted-foreground">
+                                      #{item.targetRef}
+                                    </span>
+                                    <span className="text-muted-foreground">{item.title}</span>
+                                  </div>
+                                  <Badge variant="secondary" className="font-mono text-[10px]">
+                                    {item.blockedBy.length > 0
+                                      ? `Depends on ${item.blockedBy.map((d) => `#${d}`).join(", ")}`
+                                      : item.reason}
+                                  </Badge>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })()}
                   </div>
                 ))}
               </div>

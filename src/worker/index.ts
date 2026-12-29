@@ -30,7 +30,7 @@ import type {
   VcsKind,
 } from "../core/domain/types"
 import type { QueuedJob, ResolvedProvider } from "../core/ports"
-import { planDispatchPass } from "../core/use-cases/dispatch-pass"
+import { parseReviewVerdict, planDispatchPass } from "../core/use-cases/dispatch-pass"
 import { executeAgentRun } from "../core/use-cases/execute-run"
 
 const POLL_INTERVAL_MS = Number(process.env.WORKER_POLL_INTERVAL_MS ?? 5_000)
@@ -125,11 +125,23 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
     .from(runs)
     .where(and(eq(runs.projectId, domainProject.id), eq(runs.status, "running")))
 
+  const pastReviews = await db
+    .select({ workItemRef: runs.workItemRef })
+    .from(runs)
+    .where(and(eq(runs.projectId, domainProject.id), eq(runs.kind, "review")))
+
+  const reviewRoundsByPr = new Map<string, number>()
+  for (const r of pastReviews) {
+    if (!r.workItemRef) continue
+    reviewRoundsByPr.set(r.workItemRef, (reviewRoundsByPr.get(r.workItemRef) ?? 0) + 1)
+  }
+
   const planned = await planDispatchPass({
     project: domainProject,
     roles: domainRoles,
     vcs,
     activeRunCount: activeRuns.length,
+    reviewRoundsByPr,
   })
 
   if (planned.length === 0) {
@@ -192,11 +204,15 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
       }
     }
 
-    const shouldPrepareWorkspace = plan.kind === "implement" && plan.role.slug !== "planner"
-    const branchName = `agent/${plan.role.slug}/${plan.targetType}-${plan.targetRef}`.replace(
-      /[^a-zA-Z0-9/_-]/g,
-      "-",
-    )
+    const shouldPrepareWorkspace =
+      (plan.kind === "implement" || plan.kind === "fix") && plan.role.slug !== "planner"
+    const branchName =
+      plan.kind === "fix" && plan.headBranch
+        ? plan.headBranch
+        : `agent/${plan.role.slug}/${plan.targetType}-${plan.targetRef}`.replace(
+            /[^a-zA-Z0-9/_-]/g,
+            "-",
+          )
     let workspacePath = `${WORK_DIR}/${domainProject.slug}/${plan.targetType}-${plan.targetRef}`
     const workspace = createWorkspaceAdapter(WORK_DIR)
 
@@ -210,7 +226,7 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
         projectSlug: domainProject.slug,
         repoUrl,
         workKey: `${plan.targetType}-${plan.targetRef}`,
-        baseBranch: domainProject.defaultBranch,
+        baseBranch: plan.kind === "fix" && plan.headBranch ? plan.headBranch : domainProject.defaultBranch,
         branch: branchName,
         authToken: vcsToken,
       })
@@ -319,25 +335,76 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
       },
     })
 
-    let createdPrRef: string | null = null
+    let createdPrRef: string | null = plan.targetType === "pull_request" ? plan.targetRef : null
     if (result.status === "succeeded" && shouldPrepareWorkspace) {
       const changed = await workspace.hasChanges(workspacePath).catch(() => false)
       if (changed) {
         await workspace.commitAndPush({
           workspacePath,
           branch: branchName,
-          message: `${plan.title}\n\nCloses #${plan.targetRef}`,
+          message:
+            plan.kind === "fix"
+              ? `fix: address review feedback for #${plan.targetRef}`
+              : `${plan.title}\n\nCloses #${plan.targetRef}`,
           defaultBranch: domainProject.defaultBranch,
           authToken: vcsToken,
         })
-        const cr = await vcs.createChangeRequest(domainProject, {
-          title: plan.title,
-          body: `${result.finalMessage || "Automated implementation by AgentOps."}\n\nCloses #${plan.targetRef}`,
-          headBranch: branchName,
-          baseBranch: domainProject.defaultBranch,
+        if (plan.kind === "implement") {
+          const cr = await vcs.createChangeRequest(domainProject, {
+            title: plan.title,
+            body: `${result.finalMessage || "Automated implementation by AgentOps."}\n\nCloses #${plan.targetRef}`,
+            headBranch: branchName,
+            baseBranch: domainProject.defaultBranch,
+          })
+          createdPrRef = cr.ref
+          log(`opened change request #${cr.ref} for run ${createdRun.id}`)
+        } else if (plan.kind === "fix") {
+          await vcs
+            .setLabels(
+              domainProject,
+              { type: "pull_request", ref: plan.targetRef },
+              [],
+              ["review:changes"],
+            )
+            .catch(() => {})
+        }
+      }
+    }
+
+    const reviewVerdict =
+      result.status === "succeeded" && plan.kind === "review"
+        ? parseReviewVerdict(result.finalMessage)
+        : null
+
+    if (result.status === "succeeded" && plan.kind === "review") {
+      await observability
+        .recordScore(
+          {
+            traceId: `run-${createdRun.id}`,
+            runId: createdRun.id,
+            organizationId: domainProject.organizationId,
+            projectSlug: domainProject.slug,
+            agentRole: plan.role.slug,
+            runtimeKind,
+            workItemRef: plan.targetRef,
+          },
+          {
+            name: "review_verdict",
+            value: reviewVerdict === "approved" ? 1 : 0,
+            comment: reviewVerdict ?? "inconclusive",
+          },
+        )
+        .catch((err) => {
+          log(`observability score warning for run ${createdRun.id}: ${err instanceof Error ? err.message : String(err)}`)
         })
-        createdPrRef = cr.ref
-        log(`opened change request #${cr.ref} for run ${createdRun.id}`)
+
+      if (reviewVerdict === "changes_requested") {
+        const nextRound = (reviewRoundsByPr.get(plan.targetRef) ?? 0) + 1
+        const addLabel =
+          nextRound >= domainProject.maxReviewRounds ? "needs-owner" : "review:changes"
+        await vcs
+          .setLabels(domainProject, { type: "pull_request", ref: plan.targetRef }, [addLabel], [])
+          .catch(() => {})
       }
     }
 
@@ -346,6 +413,7 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
       .set({
         status: result.status,
         prRef: createdPrRef,
+        verdict: reviewVerdict,
         traceUrl: result.traceUrl ?? null,
         errorMessage: result.error ?? null,
         finishedAt: new Date(),
