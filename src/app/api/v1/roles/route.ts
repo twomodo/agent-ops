@@ -33,6 +33,8 @@ export async function GET(): Promise<NextResponse> {
       id: agentRoles.id,
       slug: agentRoles.slug,
       name: agentRoles.name,
+      runtimeId: agentRoles.runtimeId,
+      providerId: agentRoles.providerId,
       modelId: agentRoles.modelId,
       fallbackModelId: agentRoles.fallbackModelId,
       systemPrompt: agentRoles.systemPrompt,

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select } from "@/components/ui/select"
 
 interface ProviderItem {
   readonly id: string
@@ -180,20 +181,20 @@ export function ProvidersRuntimesHub(): React.ReactElement {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="pKind">{t("providerKind")}</Label>
-                  <select
+                  <Select
                     id="pKind"
                     value={pKind}
-                    onChange={(e) => setPKind(e.target.value)}
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
-                  >
-                    <option value="litellm">LiteLLM Gateway</option>
-                    <option value="openrouter">OpenRouter</option>
-                    <option value="claude_sub">Claude Subscription (OAuth)</option>
-                    <option value="openai_sub">ChatGPT / Codex Subscription</option>
-                    <option value="anthropic_api">Anthropic API</option>
-                    <option value="openai_api">OpenAI API</option>
-                    <option value="ollama">Ollama (Local)</option>
-                  </select>
+                    onChange={setPKind}
+                    options={[
+                      { value: "litellm", label: "LiteLLM Gateway" },
+                      { value: "openrouter", label: "OpenRouter" },
+                      { value: "claude_sub", label: "Claude Subscription (OAuth)" },
+                      { value: "openai_sub", label: "ChatGPT / Codex Subscription" },
+                      { value: "anthropic_api", label: "Anthropic API" },
+                      { value: "openai_api", label: "OpenAI API" },
+                      { value: "ollama", label: "Ollama (Local)" },
+                    ]}
+                  />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="pUrl">{t("providerBaseUrl")}</Label>
@@ -302,31 +303,31 @@ export function ProvidersRuntimesHub(): React.ReactElement {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="rKind">{t("runtimeKind")}</Label>
-                  <select
+                  <Select
                     id="rKind"
                     value={rKind}
-                    onChange={(e) => setRKind(e.target.value)}
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
-                  >
-                    <option value="native">Native AgentOps (LiteLLM / OpenRouter)</option>
-                    <option value="opencode">OpenCode</option>
-                    <option value="openhands">OpenHands</option>
-                    <option value="claude-cli">Claude Code CLI</option>
-                    <option value="codex-cli">Codex CLI</option>
-                    <option value="acp">ACP Agent</option>
-                  </select>
+                    onChange={setRKind}
+                    options={[
+                      { value: "native", label: "Native AgentOps (LiteLLM / OpenRouter)" },
+                      { value: "opencode", label: "OpenCode" },
+                      { value: "openhands", label: "OpenHands" },
+                      { value: "claude-cli", label: "Claude Code CLI" },
+                      { value: "codex-cli", label: "Codex CLI" },
+                      { value: "acp", label: "ACP Agent" },
+                    ]}
+                  />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="rMode">{t("runtimeWorkspaceMode")}</Label>
-                  <select
+                  <Select
                     id="rMode"
                     value={rMode}
-                    onChange={(e) => setRMode(e.target.value)}
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
-                  >
-                    <option value="shared">shared</option>
-                    <option value="remote">remote</option>
-                  </select>
+                    onChange={setRMode}
+                    options={[
+                      { value: "shared", label: "shared" },
+                      { value: "remote", label: "remote" },
+                    ]}
+                  />
                 </div>
               </div>
               <div className="flex flex-col gap-1.5">

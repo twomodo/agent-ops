@@ -1,6 +1,6 @@
 "use client"
 
-import { Eye, FolderGit2, GitBranch, Lock, Play, Plus, PlugZap, Power, Trash2, Webhook } from "lucide-react"
+import { Eye, FolderGit2, GitBranch, Lock, Pencil, Play, Plus, PlugZap, Power, Trash2, Webhook, X } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select } from "@/components/ui/select"
 
 interface ProjectRow {
   readonly id: string
@@ -45,6 +46,7 @@ export function ProjectsManager(): React.ReactElement {
   const t = useTranslations("projects")
   const tc = useTranslations("common")
   const [projects, setProjects] = useState<ProjectRow[]>([])
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [slug, setSlug] = useState("")
   const [repoFullName, setRepoFullName] = useState("")
   const [vcsKind, setVcsKind] = useState<"gitlab" | "github_pat">("gitlab")
@@ -72,34 +74,69 @@ export function ProjectsManager(): React.ReactElement {
     void loadProjects()
   }, [loadProjects])
 
+  function resetForm() {
+    setEditingId(null)
+    setSlug("")
+    setRepoFullName("")
+    setVcsKind("gitlab")
+    setApiBaseUrl("https://gitlab.ritonhub.ir/api/v4")
+    setAccessToken("")
+    setDefaultBranch("main")
+    setMaxConcurrentJobs("1")
+    setWebhookSecret("")
+  }
+
+  function startEdit(p: ProjectRow) {
+    setEditingId(p.id)
+    setSlug(p.slug)
+    setRepoFullName(p.repoFullName)
+    setVcsKind(p.vcsKind === "gitlab" ? "gitlab" : "github_pat")
+    setApiBaseUrl(
+      p.apiBaseUrl ??
+        (p.vcsKind === "gitlab" ? "https://gitlab.ritonhub.ir/api/v4" : "https://api.github.com"),
+    )
+    setDefaultBranch(p.defaultBranch)
+    setMaxConcurrentJobs(String(p.maxConcurrentJobs))
+    setAccessToken("")
+    setWebhookSecret("")
+    setFeedback(null)
+  }
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault()
     setSubmitting(true)
     setFeedback(null)
     try {
-      const res = await fetch("/api/v1/projects", {
-        method: "POST",
+      const res = await fetch(editingId ? `/api/v1/projects/${editingId}` : "/api/v1/projects", {
+        method: editingId ? "PATCH" : "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          slug,
-          repoFullName,
-          vcsKind,
-          apiBaseUrl: apiBaseUrl || undefined,
-          accessToken: accessToken || undefined,
-          defaultBranch,
-          maxConcurrentJobs: Number(maxConcurrentJobs),
-          webhookSecret: webhookSecret || undefined,
-        }),
+        body: JSON.stringify(
+          editingId
+            ? {
+                defaultBranch,
+                maxConcurrentJobs: Number(maxConcurrentJobs),
+                apiBaseUrl: apiBaseUrl || undefined,
+                accessToken: accessToken || undefined,
+                webhookSecret: webhookSecret || undefined,
+              }
+            : {
+                slug,
+                repoFullName,
+                vcsKind,
+                apiBaseUrl: apiBaseUrl || undefined,
+                accessToken: accessToken || undefined,
+                defaultBranch,
+                maxConcurrentJobs: Number(maxConcurrentJobs),
+                webhookSecret: webhookSecret || undefined,
+              },
+        ),
       })
       const json = (await res.json()) as { error?: string }
       if (!res.ok) {
-        setFeedback({ type: "err", text: json.error ?? "Failed to create project" })
+        setFeedback({ type: "err", text: json.error ?? "Failed to save project" })
         return
       }
-      setSlug("")
-      setRepoFullName("")
-      setAccessToken("")
-      setWebhookSecret("")
+      resetForm()
       await loadProjects()
     } finally {
       setSubmitting(false)
@@ -221,9 +258,21 @@ export function ProjectsManager(): React.ReactElement {
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Plus className="h-4 w-4 text-primary" />
-              {t("formTitle")}
+            <CardTitle className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                {editingId ? (
+                  <Pencil className="h-4 w-4 text-primary" />
+                ) : (
+                  <Plus className="h-4 w-4 text-primary" />
+                )}
+                {editingId ? `${tc("edit")}: ${slug}` : t("formTitle")}
+              </span>
+              {editingId && (
+                <Button type="button" size="sm" variant="ghost" onClick={resetForm}>
+                  <X className="h-3.5 w-3.5" />
+                  {tc("cancel")}
+                </Button>
+              )}
             </CardTitle>
             <CardDescription>{t("formDescription")}</CardDescription>
           </CardHeader>
@@ -235,6 +284,7 @@ export function ProjectsManager(): React.ReactElement {
                   <Input
                     id="slug"
                     required
+                    disabled={Boolean(editingId)}
                     placeholder={t("slugPlaceholder")}
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
@@ -242,11 +292,12 @@ export function ProjectsManager(): React.ReactElement {
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="vcs">{t("vcsLabel")}</Label>
-                  <select
+                  <Select
                     id="vcs"
+                    disabled={Boolean(editingId)}
                     value={vcsKind}
-                    onChange={(e) => {
-                      const next = e.target.value as "gitlab" | "github_pat"
+                    onChange={(val) => {
+                      const next = val as "gitlab" | "github_pat"
                       setVcsKind(next)
                       setApiBaseUrl(
                         next === "gitlab"
@@ -254,11 +305,11 @@ export function ProjectsManager(): React.ReactElement {
                           : "https://api.github.com",
                       )
                     }}
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
-                  >
-                    <option value="gitlab">{t("vcsGitlab")}</option>
-                    <option value="github_pat">{t("vcsGithub")}</option>
-                  </select>
+                    options={[
+                      { value: "gitlab", label: t("vcsGitlab") },
+                      { value: "github_pat", label: t("vcsGithub") },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -267,6 +318,7 @@ export function ProjectsManager(): React.ReactElement {
                 <Input
                   id="repo"
                   required
+                  disabled={Boolean(editingId)}
                   placeholder={t("repoPlaceholder")}
                   value={repoFullName}
                   onChange={(e) => setRepoFullName(e.target.value)}
@@ -330,7 +382,7 @@ export function ProjectsManager(): React.ReactElement {
               </div>
 
               <Button type="submit" disabled={submitting}>
-                {submitting ? t("submitting") : t("submit")}
+                {submitting ? t("submitting") : editingId ? tc("saveChanges") : t("submit")}
               </Button>
             </form>
           </CardContent>
@@ -421,6 +473,15 @@ export function ProjectsManager(): React.ReactElement {
                       >
                         <Webhook className="h-3.5 w-3.5" />
                         {tc("registerWebhook")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === p.id}
+                        onClick={() => startEdit(p)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        {tc("edit")}
                       </Button>
                       <Button
                         size="sm"

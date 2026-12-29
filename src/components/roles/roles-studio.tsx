@@ -1,6 +1,6 @@
 "use client"
 
-import { Bot, Plus, Power, ShieldCheck, Trash2 } from "lucide-react"
+import { Bot, Pencil, Plus, Power, RefreshCw, ShieldCheck, Trash2, X } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -8,11 +8,15 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ModelCombobox } from "@/components/ui/model-combobox"
+import { Select } from "@/components/ui/select"
 
 interface RoleRow {
   readonly id: string
   readonly slug: string
   readonly name: string
+  readonly runtimeId: string
+  readonly providerId: string | null
   readonly modelId: string
   readonly fallbackModelId: string | null
   readonly systemPrompt: string
@@ -29,6 +33,13 @@ interface OptionItem {
   readonly kind: string
 }
 
+interface DiscoveredModel {
+  readonly id: string
+  readonly providerId: string
+  readonly modelId: string
+  readonly available: boolean
+}
+
 export function RolesStudio(): React.ReactElement {
   const t = useTranslations("roles")
   const tc = useTranslations("common")
@@ -36,6 +47,7 @@ export function RolesStudio(): React.ReactElement {
   const [runtimes, setRuntimes] = useState<OptionItem[]>([])
   const [providers, setProviders] = useState<OptionItem[]>([])
 
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [slug, setSlug] = useState("")
   const [name, setName] = useState("")
   const [runtimeId, setRuntimeId] = useState("")
@@ -46,6 +58,9 @@ export function RolesStudio(): React.ReactElement {
   const [systemPrompt, setSystemPrompt] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const [discoveredModels, setDiscoveredModels] = useState<DiscoveredModel[]>([])
+  const [loadingModels, setLoadingModels] = useState(false)
 
   const loadAll = useCallback(async () => {
     const [rolesRes, rtRes, provRes] = await Promise.all([
@@ -74,37 +89,86 @@ export function RolesStudio(): React.ReactElement {
     void loadAll()
   }, [loadAll])
 
+  const loadModels = useCallback(async () => {
+    const endpoint = providerId
+      ? `/api/v1/providers/${providerId}/models`
+      : runtimeId
+        ? `/api/v1/runtimes/${runtimeId}/models`
+        : null
+    if (!endpoint) {
+      setDiscoveredModels([])
+      return
+    }
+    setLoadingModels(true)
+    try {
+      const res = await fetch(endpoint, { cache: "no-store" })
+      if (res.ok) {
+        const json = (await res.json()) as { models?: DiscoveredModel[] }
+        setDiscoveredModels(json.models ?? [])
+      }
+    } finally {
+      setLoadingModels(false)
+    }
+  }, [providerId, runtimeId])
+
+  useEffect(() => {
+    void loadModels()
+  }, [loadModels])
+
+  function resetForm() {
+    setEditingId(null)
+    setSlug("")
+    setName("")
+    setProviderId("")
+    setModelId("claude-agent/opus")
+    setFallbackModelId("")
+    setTriggers("status:ready, agent:coder")
+    setSystemPrompt("")
+    setError(null)
+  }
+
+  function startEdit(role: RoleRow) {
+    setEditingId(role.id)
+    setSlug(role.slug)
+    setName(role.name)
+    setRuntimeId(role.runtimeId)
+    setProviderId(role.providerId ?? "")
+    setModelId(role.modelId)
+    setFallbackModelId(role.fallbackModelId ?? "")
+    setTriggers(role.triggers.join(", "))
+    setSystemPrompt(role.systemPrompt)
+    setError(null)
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setSubmitting(true)
     setError(null)
     try {
-      const res = await fetch("/api/v1/roles", {
-        method: "POST",
+      const payload = {
+        slug,
+        name,
+        runtimeId,
+        providerId: providerId || null,
+        modelId,
+        fallbackModelId: fallbackModelId || null,
+        systemPrompt,
+        triggers: triggers
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      }
+      const res = await fetch(editingId ? `/api/v1/roles/${editingId}` : "/api/v1/roles", {
+        method: editingId ? "PATCH" : "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          slug,
-          name,
-          runtimeId,
-          providerId: providerId || null,
-          modelId,
-          fallbackModelId: fallbackModelId || null,
-          systemPrompt,
-          triggers: triggers
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean),
-        }),
+        body: JSON.stringify(payload),
       })
       const json = (await res.json()) as { error?: string }
       if (!res.ok) {
-        setError(json.error ?? "Failed to create role")
+        setError(json.error ?? "Failed to save role")
         return
       }
-      setSlug("")
-      setName("")
-      setSystemPrompt("")
-      setFallbackModelId("")
+      resetForm()
       await loadAll()
     } finally {
       setSubmitting(false)
@@ -122,6 +186,7 @@ export function RolesStudio(): React.ReactElement {
 
   async function deleteRole(id: string) {
     await fetch(`/api/v1/roles/${id}`, { method: "DELETE" })
+    if (editingId === id) resetForm()
     await loadAll()
   }
 
@@ -141,9 +206,21 @@ export function RolesStudio(): React.ReactElement {
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Plus className="h-4 w-4 text-primary" />
-              {t("formTitle")}
+            <CardTitle className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                {editingId ? (
+                  <Pencil className="h-4 w-4 text-primary" />
+                ) : (
+                  <Plus className="h-4 w-4 text-primary" />
+                )}
+                {editingId ? `${tc("edit")}: @${slug}` : t("formTitle")}
+              </span>
+              {editingId && (
+                <Button type="button" size="sm" variant="ghost" onClick={resetForm}>
+                  <X className="h-3.5 w-3.5" />
+                  {tc("cancel")}
+                </Button>
+              )}
             </CardTitle>
             <CardDescription>{t("formDesc")}</CardDescription>
           </CardHeader>
@@ -160,6 +237,7 @@ export function RolesStudio(): React.ReactElement {
                     <Input
                       id="roleSlug"
                       required
+                      disabled={Boolean(editingId)}
                       placeholder={t("slugPlaceholder")}
                       value={slug}
                       onChange={(e) => setSlug(e.target.value)}
@@ -180,58 +258,78 @@ export function RolesStudio(): React.ReactElement {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="roleRuntime">{t("runtimeLabel")}</Label>
-                    <select
+                    <Select
                       id="roleRuntime"
-                      required
                       value={runtimeId}
-                      onChange={(e) => setRuntimeId(e.target.value)}
-                      className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
-                    >
-                      {runtimes.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name} ({r.kind})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setRuntimeId}
+                      options={runtimes.map((r) => ({
+                        value: r.id,
+                        label: `${r.name} (${r.kind})`,
+                      }))}
+                    />
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="roleProvider">{t("providerLabel")}</Label>
-                    <select
+                    <Select
                       id="roleProvider"
                       value={providerId}
-                      onChange={(e) => setProviderId(e.target.value)}
-                      className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
-                    >
-                      <option value="">{t("providerNone")}</option>
-                      {providers.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({p.kind})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setProviderId}
+                      options={[
+                        { value: "", label: t("providerNone") },
+                        ...providers.map((p) => ({
+                          value: p.id,
+                          label: `${p.name} (${p.kind})`,
+                        })),
+                      ]}
+                    />
                   </div>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
                     <Label htmlFor="roleModel">{t("modelLabel")}</Label>
-                    <Input
-                      id="roleModel"
-                      required
-                      placeholder={t("modelPlaceholder")}
-                      value={modelId}
-                      onChange={(e) => setModelId(e.target.value)}
-                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={loadingModels}
+                      onClick={() => void loadModels()}
+                      className="h-6 px-2 text-[11px]"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${loadingModels ? "animate-spin" : ""}`} />
+                      {discoveredModels.length > 0
+                        ? t("modelsLoaded", { count: discoveredModels.length })
+                        : t("loadModels")}
+                    </Button>
                   </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="roleFallback">{t("fallbackModelLabel")}</Label>
-                    <Input
-                      id="roleFallback"
-                      placeholder={t("fallbackPlaceholder")}
-                      value={fallbackModelId}
-                      onChange={(e) => setFallbackModelId(e.target.value)}
-                    />
-                  </div>
+                  <ModelCombobox
+                    id="roleModel"
+                    value={modelId}
+                    onChange={setModelId}
+                    options={discoveredModels}
+                    placeholder={t("modelPlaceholder")}
+                    searchPlaceholder={t("searchModelsPlaceholder")}
+                    emptyLabel={t("noModelsFound")}
+                    useCustomLabel={(q) => t("useCustomModel", { model: q })}
+                    pageLabel={(page, total) => t("modelPageLabel", { page, total })}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="roleFallback">{t("fallbackModelLabel")}</Label>
+                  <ModelCombobox
+                    id="roleFallback"
+                    value={fallbackModelId}
+                    onChange={setFallbackModelId}
+                    options={discoveredModels}
+                    placeholder={t("fallbackPlaceholder")}
+                    searchPlaceholder={t("searchModelsPlaceholder")}
+                    emptyLabel={t("noModelsFound")}
+                    useCustomLabel={(q) => t("useCustomModel", { model: q })}
+                    pageLabel={(page, total) => t("modelPageLabel", { page, total })}
+                    allowClear
+                    clearLabel={t("fallbackPlaceholder")}
+                  />
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -258,7 +356,7 @@ export function RolesStudio(): React.ReactElement {
                 </div>
 
                 <Button type="submit" disabled={submitting}>
-                  {submitting ? t("submitting") : t("submit")}
+                  {submitting ? t("submitting") : editingId ? tc("saveChanges") : t("submit")}
                 </Button>
               </form>
             )}
@@ -318,18 +416,22 @@ export function RolesStudio(): React.ReactElement {
                         ))}
                       </div>
                     )}
-                    <div className="mt-3 flex items-center gap-2">
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <Button size="sm" variant="outline" onClick={() => startEdit(r)}>
+                        <Pencil className="h-3.5 w-3.5" />
+                        {tc("edit")}
+                      </Button>
                       <Button size="sm" variant="outline" onClick={() => void toggleRole(r)}>
-                        <Power className="h-3 w-3" />
+                        <Power className="h-3.5 w-3.5" />
                         {r.enabled ? tc("disable") : tc("enable")}
                       </Button>
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="text-destructive hover:text-destructive"
                         onClick={() => void deleteRole(r.id)}
+                        className="text-destructive hover:text-destructive"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" />
                         {tc("delete")}
                       </Button>
                     </div>

@@ -132,7 +132,14 @@
     "listTitle": "Active Agent Roles",
     "listEmpty": "No agent roles defined yet.",
     "failFastBadge": "Fail-fast",
-    "fallbackPrefix": "Fallback"
+    "fallbackPrefix": "Fallback",
+    "loadModels": "Fetch Models",
+    "modelsLoaded": "{count} models",
+    "selectDiscoveredModel": "Pick a live model from runtime/provider...",
+    "searchModelsPlaceholder": "Search models or enter custom ID...",
+    "noModelsFound": "No matching models found.",
+    "useCustomModel": "Use custom model: {model}",
+    "modelPageLabel": "Page {page} / {total}"
   },
   "monitoring": {
     "heading": "Monitoring & Observability",
@@ -201,7 +208,10 @@
     "accessTokenLabel": "VCS Access Token (Encrypted)",
     "accessTokenPlaceholder": "glpat-... or ghp_...",
     "tokenStoredBadge": "Token Encrypted",
-    "registerWebhook": "Register Webhook"
+    "registerWebhook": "Register Webhook",
+    "edit": "Edit",
+    "saveChanges": "Save Changes",
+    "cancel": "Cancel"
   },
   "runs": {
     "sectionTitle": "Agent Runs",

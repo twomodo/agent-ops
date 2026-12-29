@@ -132,7 +132,14 @@
     "listTitle": "نقش‌های فعال ایجنت",
     "listEmpty": "هنوز نقشی تعریف نشده است.",
     "failFastBadge": "Fail-fast",
-    "fallbackPrefix": "Fallback"
+    "fallbackPrefix": "Fallback",
+    "loadModels": "دریافت مدل‌ها",
+    "modelsLoaded": "{count} مدل",
+    "selectDiscoveredModel": "انتخاب مدل زنده از Runtime / Provider...",
+    "searchModelsPlaceholder": "جستجوی مدل یا وارد کردن نام دلخواه...",
+    "noModelsFound": "مدلی با این عبارت پیدا نشد.",
+    "useCustomModel": "استفاده از مدل دلخواه: {model}",
+    "modelPageLabel": "صفحه {page} از {total}"
   },
   "monitoring": {
     "heading": "مانیتورینگ و Observability",
@@ -201,7 +208,10 @@
     "accessTokenLabel": "توکن دسترسی گیت (رمزنگاری‌شده)",
     "accessTokenPlaceholder": "glpat-... یا ghp_...",
     "tokenStoredBadge": "توکن رمزنگاری‌شده",
-    "registerWebhook": "ثبت خودکار Webhook"
+    "registerWebhook": "ثبت خودکار Webhook",
+    "edit": "ویرایش",
+    "saveChanges": "ذخیره تغییرات",
+    "cancel": "انصراف"
   },
   "runs": {
     "sectionTitle": "اجراهای ایجنت‌ها (Agent Runs)",
