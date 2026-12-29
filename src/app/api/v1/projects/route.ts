@@ -4,7 +4,7 @@ import { z } from "zod"
 import { PostgresNotifyEventBus } from "@/adapters/events/postgres-notify"
 import { ensureDefaultOrganization } from "@/adapters/persistence/postgres/bootstrap"
 import { getDb, getPool } from "@/adapters/persistence/postgres/client"
-import { projects, vcsConnections } from "@/adapters/persistence/postgres/schema"
+import { auditLogs, projects, vcsConnections } from "@/adapters/persistence/postgres/schema"
 import { AesGcmSecretStore } from "@/adapters/secrets/aes-gcm"
 
 export const dynamic = "force-dynamic"
@@ -18,6 +18,8 @@ const createProjectSchema = z.object({
     .regex(/^[a-z0-9-]+$/),
   repoFullName: z.string().trim().min(3).max(200),
   vcsKind: z.enum(["github_pat", "gitlab"]).default("gitlab"),
+  apiBaseUrl: z.string().trim().url().optional().or(z.literal("")),
+  accessToken: z.string().trim().optional(),
   defaultBranch: z.string().trim().min(1).max(100).default("main"),
   maxConcurrentJobs: z.coerce.number().int().min(1).max(10).default(1),
   webhookSecret: z.string().trim().optional(),
@@ -39,13 +41,32 @@ export async function GET(): Promise<NextResponse> {
       createdAt: projects.createdAt,
       vcsKind: vcsConnections.kind,
       vcsName: vcsConnections.name,
+      vcsConfig: vcsConnections.configJson,
+      hasAccessToken: vcsConnections.credentialsEnc,
+      hasWebhookSecret: vcsConnections.webhookSecretEnc,
     })
     .from(projects)
     .innerJoin(vcsConnections, eq(projects.vcsConnectionId, vcsConnections.id))
     .where(eq(projects.organizationId, org.id))
     .orderBy(desc(projects.createdAt))
 
-  return NextResponse.json({ projects: rows })
+  return NextResponse.json({
+    projects: rows.map((r) => ({
+      id: r.id,
+      slug: r.slug,
+      repoFullName: r.repoFullName,
+      defaultBranch: r.defaultBranch,
+      maxConcurrentJobs: r.maxConcurrentJobs,
+      maxReviewRounds: r.maxReviewRounds,
+      enabled: r.enabled,
+      createdAt: r.createdAt,
+      vcsKind: r.vcsKind,
+      vcsName: r.vcsName,
+      apiBaseUrl: typeof r.vcsConfig?.apiBaseUrl === "string" ? r.vcsConfig.apiBaseUrl : null,
+      hasAccessToken: Boolean(r.hasAccessToken),
+      hasWebhookSecret: Boolean(r.hasWebhookSecret),
+    })),
+  })
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -60,8 +81,9 @@ export async function POST(request: Request): Promise<NextResponse> {
   const org = await ensureDefaultOrganization()
   const db = getDb()
 
-  let webhookSecretEnc: string | null = null
-  if (parsed.data.webhookSecret && parsed.data.webhookSecret.length > 0) {
+  const needsEncryption = Boolean(parsed.data.webhookSecret || parsed.data.accessToken)
+  let store: AesGcmSecretStore | null = null
+  if (needsEncryption) {
     const encryptionKey = process.env.ENCRYPTION_KEY
     if (!encryptionKey || encryptionKey.length < 16) {
       return NextResponse.json(
@@ -69,9 +91,19 @@ export async function POST(request: Request): Promise<NextResponse> {
         { status: 500 },
       )
     }
-    const store = new AesGcmSecretStore(encryptionKey)
-    webhookSecretEnc = await store.encrypt(parsed.data.webhookSecret)
+    store = new AesGcmSecretStore(encryptionKey)
   }
+
+  const credentialsEnc =
+    store && parsed.data.accessToken
+      ? await store.encrypt(JSON.stringify({ token: parsed.data.accessToken }))
+      : null
+  const webhookSecretEnc =
+    store && parsed.data.webhookSecret ? await store.encrypt(parsed.data.webhookSecret) : null
+
+  const defaultApiBase =
+    parsed.data.vcsKind === "gitlab" ? "https://gitlab.com/api/v4" : "https://api.github.com"
+  const apiBaseUrl = parsed.data.apiBaseUrl || defaultApiBase
 
   const [vcs] = await db
     .insert(vcsConnections)
@@ -79,7 +111,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       organizationId: org.id,
       name: `${parsed.data.slug} (${parsed.data.vcsKind})`,
       kind: parsed.data.vcsKind,
+      credentialsEnc,
       webhookSecretEnc,
+      configJson: { apiBaseUrl },
     })
     .returning()
 
@@ -100,17 +134,27 @@ export async function POST(request: Request): Promise<NextResponse> {
       })
       .returning()
 
-    const databaseUrl = process.env.DATABASE_URL
-    if (databaseUrl && created) {
-      const bus = new PostgresNotifyEventBus(getPool(), databaseUrl)
-      await bus.publish("agentops_events", {
-        type: "project_created",
+    if (created) {
+      await db.insert(auditLogs).values({
         organizationId: org.id,
-        projectId: created.id,
-        slug: created.slug,
-        repoFullName: created.repoFullName,
-        at: new Date().toISOString(),
+        action: "project.created",
+        targetType: "project",
+        targetId: created.id,
+        metadataJson: { slug: created.slug, repoFullName: created.repoFullName },
       })
+
+      const databaseUrl = process.env.DATABASE_URL
+      if (databaseUrl) {
+        const bus = new PostgresNotifyEventBus(getPool(), databaseUrl)
+        await bus.publish("agentops_events", {
+          type: "project_created",
+          organizationId: org.id,
+          projectId: created.id,
+          slug: created.slug,
+          repoFullName: created.repoFullName,
+          at: new Date().toISOString(),
+        })
+      }
     }
 
     return NextResponse.json({ project: created }, { status: 201 })

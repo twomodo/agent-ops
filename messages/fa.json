@@ -181,5 +181,20 @@
     "signOut": "خروج",
     "oidcPkceBadge": "ایمن‌شده با OIDC + PKCE",
     "errorPrefix": "خطای ورود"
+  },
+  "common": {
+    "testConnection": "تست اتصال",
+    "testing": "در حال تست...",
+    "delete": "حذف",
+    "enable": "فعال‌سازی",
+    "disable": "غیرفعال",
+    "enabled": "فعال",
+    "disabled": "غیرفعال",
+    "apiBaseUrlLabel": "آدرس پایه API",
+    "apiBaseUrlPlaceholder": "https://gitlab.ritonhub.ir/api/v4",
+    "accessTokenLabel": "توکن دسترسی گیت (رمزنگاری‌شده)",
+    "accessTokenPlaceholder": "glpat-... یا ghp_...",
+    "tokenStoredBadge": "توکن رمزنگاری‌شده",
+    "registerWebhook": "ثبت خودکار Webhook"
   }
 }

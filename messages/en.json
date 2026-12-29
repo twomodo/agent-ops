@@ -181,5 +181,20 @@
     "signOut": "Sign out",
     "oidcPkceBadge": "OIDC + PKCE Secured",
     "errorPrefix": "Sign-in error"
+  },
+  "common": {
+    "testConnection": "Test",
+    "testing": "Testing...",
+    "delete": "Delete",
+    "enable": "Enable",
+    "disable": "Disable",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "apiBaseUrlLabel": "API Base URL",
+    "apiBaseUrlPlaceholder": "https://gitlab.ritonhub.ir/api/v4",
+    "accessTokenLabel": "VCS Access Token (Encrypted)",
+    "accessTokenPlaceholder": "glpat-... or ghp_...",
+    "tokenStoredBadge": "Token Encrypted",
+    "registerWebhook": "Register Webhook"
   }
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { Globe, KeyRound, Lock, Plus, Shield, ScrollText } from "lucide-react"
+import { Globe, KeyRound, Lock, Plus, Shield, ScrollText, Trash2 } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -125,6 +125,11 @@ export function SettingsHub(): React.ReactElement {
     }
   }
 
+  async function deleteItem(path: string) {
+    await fetch(path, { method: "DELETE" })
+    await loadAll()
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <div className="text-start">
@@ -228,6 +233,14 @@ export function SettingsHub(): React.ReactElement {
                           <Lock className="h-2.5 w-2.5" />
                         </Badge>
                       )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => void deleteItem(`/api/v1/tunnels/${item.id}`)}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
                     </div>
                   </div>
                 ))
@@ -312,9 +325,19 @@ export function SettingsHub(): React.ReactElement {
                         {s.issuerUrl}
                       </div>
                     </div>
-                    <Badge variant="success" className="font-mono">
-                      {s.kind}
-                    </Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant="success" className="font-mono">
+                        {s.kind}
+                      </Badge>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => void deleteItem(`/api/v1/sso/${s.id}`)}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
                   </div>
                 ))
               )}

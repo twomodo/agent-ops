@@ -217,4 +217,39 @@ export class GitLabAdapter implements VcsTrackerPort {
       mergeable: !mr.has_conflicts,
     }
   }
+
+  async ensureWebhook(
+    project: Project,
+    input: { readonly url: string; readonly secret: string },
+  ): Promise<{ readonly id: string; readonly created: boolean; readonly url: string }> {
+    const hooks = await this.request<Array<{ id: number; url: string }>>(
+      "GET",
+      `/projects/${this.projectPath(project)}/hooks`,
+    )
+    const payload = {
+      url: input.url,
+      token: input.secret,
+      issues_events: true,
+      merge_requests_events: true,
+      note_events: true,
+      pipeline_events: true,
+      push_events: false,
+      enable_ssl_verification: input.url.startsWith("https://"),
+    }
+    const existing = hooks.find((h) => h.url === input.url)
+    if (existing) {
+      const updated = await this.request<{ id: number; url: string }>(
+        "PUT",
+        `/projects/${this.projectPath(project)}/hooks/${existing.id}`,
+        payload,
+      )
+      return { id: String(updated.id), created: false, url: updated.url }
+    }
+    const created = await this.request<{ id: number; url: string }>(
+      "POST",
+      `/projects/${this.projectPath(project)}/hooks`,
+      payload,
+    )
+    return { id: String(created.id), created: true, url: created.url }
+  }
 }
