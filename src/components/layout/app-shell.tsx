@@ -1,6 +1,6 @@
 "use client"
 
-import { Activity, Bot, Cpu, FolderGit2, LineChart, Terminal } from "lucide-react"
+import { Activity, Bot, Cpu, FolderGit2, LineChart, Settings, Terminal } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useTranslations } from "next-intl"
@@ -26,6 +26,7 @@ export function AppShell({
     { href: "/agents", label: tNav("agents"), icon: Bot },
     { href: "/providers", label: tNav("providers"), icon: Cpu },
     { href: "/monitoring", label: tNav("monitoring"), icon: LineChart },
+    { href: "/settings", label: tNav("settings"), icon: Settings },
   ]
 
   return (
