@@ -3,8 +3,10 @@
 import {
   Activity,
   AlertTriangle,
+  Bot,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FolderGit2,
   Radio,
   RefreshCw,
@@ -47,16 +49,32 @@ interface LiveEvent {
   readonly at: string
 }
 
+interface RunSummary {
+  readonly id: string
+  readonly kind: string
+  readonly workItemRef: string | null
+  readonly status: string
+  readonly traceUrl: string | null
+  readonly repoFullName: string
+  readonly roleSlug: string
+  readonly runtimeKind: string
+  readonly createdAt: string
+}
+
 function statusVariant(status: string): "success" | "warning" | "destructive" | "secondary" {
-  if (status === "completed") return "success"
-  if (status === "pending" || status === "locked") return "warning"
-  if (status === "failed") return "destructive"
+  if (status === "completed" || status === "succeeded") return "success"
+  if (status === "pending" || status === "locked" || status === "running" || status === "wrapping_up") {
+    return "warning"
+  }
+  if (status === "failed" || status === "interrupted") return "destructive"
   return "secondary"
 }
 
 export function LiveDashboard(): React.ReactElement {
   const t = useTranslations("missionControl")
+  const tr = useTranslations("runs")
   const [data, setData] = useState<DashboardData | null>(null)
+  const [runs, setRuns] = useState<RunSummary[]>([])
   const [sseConnected, setSseConnected] = useState(false)
   const [events, setEvents] = useState<LiveEvent[]>([])
   const [loading, setLoading] = useState(true)
@@ -64,9 +82,15 @@ export function LiveDashboard(): React.ReactElement {
   const loadDashboard = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch("/api/v1/dashboard", { cache: "no-store" })
-      if (res.ok) {
-        setData((await res.json()) as DashboardData)
+      const [dashRes, runsRes] = await Promise.all([
+        fetch("/api/v1/dashboard", { cache: "no-store" }),
+        fetch("/api/v1/runs", { cache: "no-store" }),
+      ])
+      if (dashRes.ok) {
+        setData((await dashRes.json()) as DashboardData)
+      }
+      if (runsRes.ok) {
+        setRuns(((await runsRes.json()) as { runs: RunSummary[] }).runs)
       }
     } finally {
       setLoading(false)
@@ -260,6 +284,59 @@ export function LiveDashboard(): React.ReactElement {
           </CardContent>
         </Card>
       </section>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Bot className="h-4 w-4 text-primary" />
+            {tr("sectionTitle")}
+          </CardTitle>
+          <CardDescription>{tr("sectionDesc")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {runs.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
+              {tr("sectionEmpty")}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {runs.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/60 p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-medium">
+                      {r.repoFullName}
+                      {r.workItemRef ? ` #${r.workItemRef}` : ""}
+                    </span>
+                    <Badge variant={statusVariant(r.status)}>{r.status}</Badge>
+                    <Badge variant="secondary" className="font-mono">
+                      @{r.roleSlug}
+                    </Badge>
+                    <Badge variant="default" className="font-mono">
+                      {r.runtimeKind}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {r.traceUrl && (
+                      <Button asChild size="sm" variant="ghost">
+                        <a href={r.traceUrl} target="_blank" rel="noreferrer">
+                          <ExternalLink className="h-3 w-3" />
+                          {tr("openInLangfuse")}
+                        </a>
+                      </Button>
+                    )}
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={`/runs/${r.id}`}>{tr("inspectLive")}</Link>
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   )
 }

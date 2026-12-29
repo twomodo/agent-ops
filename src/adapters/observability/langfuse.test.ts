@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { ObservabilityConfig, TraceContext } from "@/core/ports"
-import { LangfuseAdapter, redactText, redactUnknown } from "./langfuse"
+import { LangfuseAdapter, redactText, redactUnknown, toOtelTraceId } from "./langfuse"
 
 const cfg: ObservabilityConfig = {
   id: "obs-1",
@@ -11,12 +11,12 @@ const cfg: ObservabilityConfig = {
 }
 
 const traceCtx: TraceContext = {
-  traceId: "trace-123",
-  runId: "run-1",
+  traceId: "run-c58715ee-8903-4adc-aec2-cb96fe467d84",
+  runId: "c58715ee-8903-4adc-aec2-cb96fe467d84",
   organizationId: "org-1",
   projectSlug: "agent-ops",
   agentRole: "coder",
-  runtimeKind: "opencode",
+  runtimeKind: "native",
   workItemRef: "42",
 }
 
@@ -30,16 +30,27 @@ test("LangfuseAdapter redacts secrets from strings and nested objects", () => {
   assert.equal(clean.nested.text, "[REDACTED]")
 })
 
-test("LangfuseAdapter checks health and emits redacted trace ingestion batches", async () => {
-  const bodies: unknown[] = []
+test("toOtelTraceId converts UUID runId to 32-hex OTel traceId", () => {
+  assert.equal(toOtelTraceId(traceCtx), "c58715ee89034adcaec2cb96fe467d84")
+  const hashed = toOtelTraceId({ runId: "short", traceId: "trace-123" })
+  assert.match(hashed, /^[0-9a-f]{32}$/)
+})
+
+test("LangfuseAdapter exports OTLP traces and scores for Langfuse v4 with redaction", async () => {
+  const otelBodies: unknown[] = []
+  const scoreBodies: unknown[] = []
   const mockFetch = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith("/api/public/health")) {
       return new Response(JSON.stringify({ status: "OK" }), { status: 200 })
     }
-    if (url.endsWith("/api/public/ingestion")) {
-      bodies.push(JSON.parse(String(init?.body ?? "{}")))
-      return new Response(JSON.stringify({ successes: [] }), { status: 207 })
+    if (url.endsWith("/api/public/otel/v1/traces")) {
+      otelBodies.push(JSON.parse(String(init?.body ?? "{}")))
+      return new Response(JSON.stringify({}), { status: 200 })
+    }
+    if (url.endsWith("/api/public/scores")) {
+      scoreBodies.push(JSON.parse(String(init?.body ?? "{}")))
+      return new Response(JSON.stringify({ id: "score-1" }), { status: 200 })
     }
     return new Response("not found", { status: 404 })
   }) as typeof fetch
@@ -49,9 +60,38 @@ test("LangfuseAdapter checks health and emits redacted trace ingestion batches",
   assert.equal(health.ok, true)
 
   const started = await adapter.startRunTrace(traceCtx, { apiKey: "should-not-leak" })
-  assert.equal(started.externalUrl, "https://langfuse.example.com/trace/trace-123")
+  assert.equal(
+    started.externalUrl,
+    "https://langfuse.example.com/trace/c58715ee89034adcaec2cb96fe467d84",
+  )
 
-  const serialized = JSON.stringify(bodies[0])
-  assert.ok(!serialized.includes("should-not-leak"))
-  assert.ok(serialized.includes("[REDACTED]"))
+  await adapter.recordEvent(traceCtx, {
+    type: "message",
+    role: "system",
+    text: "Fix issue #42",
+    at: "2026-01-01T00:00:00Z",
+  })
+  await adapter.recordEvent(traceCtx, {
+    type: "message",
+    role: "assistant",
+    text: "Done implementing.",
+    model: { providerId: "native", modelId: "chatgpt/gpt-6.2-sol" },
+    at: "2026-01-01T00:00:02Z",
+  })
+  await adapter.recordEvent(traceCtx, {
+    type: "usage",
+    inputTokens: 100,
+    outputTokens: 50,
+    at: "2026-01-01T00:00:02Z",
+  })
+  await adapter.recordScore(traceCtx, { name: "review", value: 1, comment: "LGTM" })
+  await adapter.endRunTrace(traceCtx, { status: "succeeded", durationMs: 2000 })
+
+  assert.equal(otelBodies.length, 5)
+  assert.equal(scoreBodies.length, 1)
+
+  const serializedStart = JSON.stringify(otelBodies[0])
+  assert.ok(!serializedStart.includes("should-not-leak"))
+  assert.ok(serializedStart.includes("[REDACTED]"))
+  assert.ok(serializedStart.includes("c58715ee89034adcaec2cb96fe467d84"))
 })
