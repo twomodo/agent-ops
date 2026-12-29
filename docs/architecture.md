@@ -229,7 +229,7 @@ export interface ObservabilityPort {
 }
 ```
 
-* **Langfuse Adapter (`langfuse/`):** Maps each AgentOps `Run` to a Langfuse **Trace** (tagged by org, project, role, runtime, and issue/PR), LLM steps/usage to **Generations** (model, tokens, cost, latency), tool calls to **Spans**, and reviewer verdicts (`approved` / `changes_requested` / `failed`) to Langfuse **Scores**. Supports both self-hosted Langfuse and Langfuse Cloud.
+* **Langfuse Adapter (`langfuse/`):** Maps each AgentOps `Run` to a Langfuse v4 **Trace** via native OTLP JSON (`POST /api/public/otel/v1/traces` with 32-hex OTel `traceId`, tagged by org, project, role, runtime, and issue/PR), LLM steps/usage to **Generations** (`gen_ai.request.model`, `gen_ai.usage.*`), tool calls to child **Spans**, and reviewer verdicts (`approved` / `changes_requested` / `failed`) to Langfuse **Scores** (`POST /api/public/scores`). Supports both self-hosted Langfuse v4+ and Langfuse Cloud.
 * **OpenTelemetry Adapter (`otel/`):** Exports standard OTLP traces and metrics to Grafana Tempo, Jaeger, Prometheus, SigNoz, or Datadog.
 * **Composite Adapter (`composite/`):** Fans out telemetry to multiple sinks simultaneously (e.g., Langfuse for LLM/agent traces + OTLP for infrastructure metrics).
 * **Privacy & Secret Redaction:** All telemetry payloads pass through a redaction filter before leaving `worker`/`web` so credentials and tokens are never exported.
@@ -322,7 +322,7 @@ A single root `compose.yaml` provides a zero-friction startup while keeping ever
 ```
 
 * **Local Mac/Linux:** `COMPOSE_PROFILES=opencode,tunnel-cloudflare docker compose up -d` → open `http://localhost:3000` → configure projects/providers in UI.
-* **Coolify / Dokploy:** Deploy the same `compose.yaml` (or just `postgres + web + worker` with `DirectIngressAdapter` behind Coolify/Dokploy's built-in reverse proxy).
+* **Coolify / Dokploy:** Deploy the same single OCI image (`Dockerfile`) as two services controlled by `AGENTOPS_ROLE=web` (default, HTTP `:3000` + `GET /api/health`) and `AGENTOPS_ROLE=worker` (background orchestrator with persistent `/work` volume), connected to a shared PostgreSQL database (`DATABASE_URL`).
 * **Kubernetes:** Deploy the exact same `web` and `worker` OCI image as two `Deployment`s pointing to managed Postgres (`DATABASE_URL`), with zero code changes.
 
 ---
