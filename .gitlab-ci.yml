@@ -3,7 +3,7 @@ stages:
 
 verify:check:
   stage: verify
-  image: node:22-slim
+  image: node:22
   before_script:
     - corepack enable
     - pnpm install --frozen-lockfile --config.strict-dep-builds=false
