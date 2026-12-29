@@ -9,6 +9,8 @@ import {
   ExternalLink,
   FastForward,
   FileCode2,
+  GitBranchPlus,
+  GitPullRequest,
   MessageSquareText,
   OctagonX,
   RotateCcw,
@@ -29,6 +31,9 @@ interface RunDetail {
   readonly id: string
   readonly kind: string
   readonly workItemRef: string | null
+  readonly workItemUrl: string | null
+  readonly prRef: string | null
+  readonly prUrl: string | null
   readonly externalSessionId: string | null
   readonly traceUrl: string | null
   readonly status: string
@@ -100,7 +105,10 @@ export function RunInspector({ runId }: { readonly runId: string }): React.React
     return () => source.close()
   }, [loadRun, runId])
 
-  async function sendControl(action: "interrupt" | "wrap_up" | "steer" | "retry", message?: string) {
+  async function sendControl(
+    action: "interrupt" | "wrap_up" | "steer" | "retry" | "salvage",
+    message?: string,
+  ) {
     setBusy(true)
     setNote(null)
     try {
@@ -333,17 +341,53 @@ export function RunInspector({ runId }: { readonly runId: string }): React.React
           </div>
           <h1 className="text-xl font-semibold tracking-tight">
             {run.repoFullName}
-            {run.workItemRef ? ` #${run.workItemRef}` : ""} ({run.kind})
+            {run.workItemRef && run.workItemUrl ? (
+              <>
+                {" "}
+                <a
+                  href={run.workItemUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-primary underline-offset-4 hover:underline"
+                >
+                  #{run.workItemRef}
+                </a>
+              </>
+            ) : run.workItemRef ? (
+              ` #${run.workItemRef}`
+            ) : (
+              ""
+            )}{" "}
+            ({run.kind})
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {run.prUrl && run.prRef && (
+            <Button asChild variant="default" size="sm">
+              <a href={run.prUrl} target="_blank" rel="noreferrer">
+                <GitPullRequest className="h-3.5 w-3.5" />
+                {t("openChangeRequest")} #{run.prRef}
+              </a>
+            </Button>
+          )}
           {run.traceUrl && (
             <Button asChild variant="outline" size="sm">
               <a href={run.traceUrl} target="_blank" rel="noreferrer">
                 <ExternalLink className="h-3.5 w-3.5" />
                 {t("openInLangfuse")}
               </a>
+            </Button>
+          )}
+          {run.workItemRef && !run.prRef && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void sendControl("salvage")}
+            >
+              <GitBranchPlus className="h-3.5 w-3.5" />
+              {t("salvageMr")}
             </Button>
           )}
           <Button

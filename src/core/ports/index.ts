@@ -138,12 +138,16 @@ export interface WorkspacePort {
     readonly repoUrl: string
     readonly workKey: string
     readonly baseBranch: string
+    readonly branch?: string
+    readonly authToken?: string
   }): Promise<{ readonly path: string }>
+  hasChanges(workspacePath: string): Promise<boolean>
   commitAndPush(input: {
     readonly workspacePath: string
     readonly branch: string
     readonly message: string
     readonly defaultBranch: string
+    readonly authToken?: string
   }): Promise<{ readonly sha: string }>
   discard(workspacePath: string): Promise<void>
 }

@@ -225,6 +225,8 @@
     "inputTokens": "ورودی",
     "outputTokens": "خروجی",
     "tokensUnit": "توکن",
-    "modelLabel": "مدل"
+    "modelLabel": "مدل",
+    "openChangeRequest": "باز کردن MR/PR",
+    "salvageMr": "نجات و ساخت MR"
   }
 }

@@ -12,7 +12,7 @@ import type { RuntimeKind } from "@/core/domain/types"
 export const dynamic = "force-dynamic"
 
 const controlSchema = z.object({
-  action: z.enum(["interrupt", "wrap_up", "steer", "retry"]),
+  action: z.enum(["interrupt", "wrap_up", "steer", "retry", "salvage"]),
   message: z.string().trim().optional(),
 })
 
@@ -55,6 +55,27 @@ export async function POST(
     await db.insert(auditLogs).values({
       organizationId: org.id,
       action: "run.retry",
+      targetType: "run",
+      targetId: row.run.id,
+      metadataJson: { newJobId: enqueued.id },
+    })
+
+    return NextResponse.json({ ok: true, jobId: enqueued.id })
+  }
+
+  if (action === "salvage") {
+    const queue = new PostgresQueueAdapter(getPool())
+    const enqueued = await queue.enqueue({
+      organizationId: org.id,
+      projectId: row.run.projectId,
+      kind: "salvage_run",
+      dedupeKey: `salvage_run:${row.run.id}:${Date.now()}`,
+      payload: { source: "salvage_ui", runId: row.run.id },
+    })
+
+    await db.insert(auditLogs).values({
+      organizationId: org.id,
+      action: "run.salvage",
       targetType: "run",
       targetId: row.run.id,
       metadataJson: { newJobId: enqueued.id },
