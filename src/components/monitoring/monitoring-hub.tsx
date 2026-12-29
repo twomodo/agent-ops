@@ -1,6 +1,6 @@
 "use client"
 
-import { LineChart, Lock, Pencil, Plus, PlugZap, Trash2, X } from "lucide-react"
+import { Activity, Clock, Coins, LineChart, Lock, Pencil, Plus, PlugZap, Trash2, TrendingUp, X } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -19,10 +19,29 @@ interface SinkItem {
   readonly hasCredentials: boolean
 }
 
+interface TelemetryMetrics {
+  readonly totalRuns: number
+  readonly succeededRuns: number
+  readonly failedRuns: number
+  readonly successRatePct: number
+  readonly avgDurationSeconds: number
+  readonly totalInputTokens: number
+  readonly totalOutputTokens: number
+  readonly reviewApproved: number
+  readonly reviewChangesRequested: number
+  readonly byProject: ReadonlyArray<{
+    readonly repoFullName: string
+    readonly total: number
+    readonly succeeded: number
+    readonly failed: number
+  }>
+}
+
 export function MonitoringHub(): React.ReactElement {
   const t = useTranslations("monitoring")
   const tc = useTranslations("common")
   const [sinks, setSinks] = useState<SinkItem[]>([])
+  const [metrics, setMetrics] = useState<TelemetryMetrics | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [name, setName] = useState("")
   const [kind, setKind] = useState<"langfuse" | "otel">("langfuse")
@@ -33,10 +52,17 @@ export function MonitoringHub(): React.ReactElement {
   const [note, setNote] = useState<string | null>(null)
 
   const loadSinks = useCallback(async () => {
-    const res = await fetch("/api/v1/monitoring", { cache: "no-store" })
-    if (res.ok) {
-      const json = (await res.json()) as { sinks: SinkItem[] }
+    const [sRes, mRes] = await Promise.all([
+      fetch("/api/v1/monitoring", { cache: "no-store" }),
+      fetch("/api/v1/monitoring/metrics", { cache: "no-store" }),
+    ])
+    if (sRes.ok) {
+      const json = (await sRes.json()) as { sinks: SinkItem[] }
       setSinks(json.sinks)
+    }
+    if (mRes.ok) {
+      const json = (await mRes.json()) as { metrics: TelemetryMetrics }
+      setMetrics(json.metrics)
     }
   }, [])
 
@@ -110,6 +136,53 @@ export function MonitoringHub(): React.ReactElement {
         <h1 className="text-2xl font-semibold tracking-tight">{t("heading")}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
       </div>
+
+      {metrics && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card>
+            <CardContent className="flex items-center justify-between pt-5">
+              <div className="text-start">
+                <p className="text-xs text-muted-foreground">{t("kpiTotalRuns")}</p>
+                <p className="mt-1 font-mono text-2xl font-semibold">{metrics.totalRuns}</p>
+              </div>
+              <Activity className="h-5 w-5 text-primary" />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="flex items-center justify-between pt-5">
+              <div className="text-start">
+                <p className="text-xs text-muted-foreground">{t("kpiSuccessRate")}</p>
+                <p className="mt-1 font-mono text-2xl font-semibold">{metrics.successRatePct}%</p>
+              </div>
+              <TrendingUp className="h-5 w-5 text-success" />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="flex items-center justify-between pt-5">
+              <div className="text-start">
+                <p className="text-xs text-muted-foreground">{t("kpiAvgDuration")}</p>
+                <p className="mt-1 font-mono text-2xl font-semibold">{metrics.avgDurationSeconds}s</p>
+              </div>
+              <Clock className="h-5 w-5 text-primary" />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="flex items-center justify-between pt-5">
+              <div className="text-start">
+                <p className="text-xs text-muted-foreground">{t("kpiTotalTokens")}</p>
+                <p className="mt-1 font-mono text-lg font-semibold">
+                  {(metrics.totalInputTokens + metrics.totalOutputTokens).toLocaleString()}
+                </p>
+                <p className="font-mono text-[10px] text-muted-foreground">
+                  {metrics.totalInputTokens.toLocaleString()} in /{" "}
+                  {metrics.totalOutputTokens.toLocaleString()} out
+                </p>
+              </div>
+              <Coins className="h-5 w-5 text-primary" />
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {note && (
         <div className="rounded-lg border border-primary/40 bg-primary/10 px-4 py-2.5 text-sm text-primary">

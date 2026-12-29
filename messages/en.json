@@ -157,7 +157,11 @@
     "submitting": "Testing & Saving...",
     "listTitle": "Connected Sinks",
     "listEmpty": "No observability sinks configured yet (Noop adapter active).",
-    "statusLabel": "Status"
+    "statusLabel": "Status",
+    "kpiTotalRuns": "Total Runs",
+    "kpiSuccessRate": "Success Rate",
+    "kpiAvgDuration": "Avg Duration",
+    "kpiTotalTokens": "Total Tokens"
   },
   "settings": {
     "heading": "Tunnels, Enterprise SSO & Audit",
@@ -185,6 +189,9 @@
     "ssoEmpty": "No OIDC / SSO providers configured yet.",
     "auditTitle": "Recent Audit Log",
     "auditEmpty": "No governance events recorded yet.",
+    "membersTitle": "Team Members & RBAC Roles",
+    "membersDesc": "Manage organization roles (owner, admin, member, viewer) enforced on mutating API routes.",
+    "membersEmpty": "No signed-in organization members yet.",
     "saving": "Saving..."
   },
   "auth": {

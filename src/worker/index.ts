@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm"
 import { PostgresNotifyEventBus } from "../adapters/events/postgres-notify"
 import {
   buildRepoCloneUrl,
-  createObservabilityAdapter,
+  createCompositeObservabilityAdapter,
   createRuntimeAdapter,
   createVcsAdapter,
   createWorkspaceAdapter,
@@ -149,7 +149,7 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
     return
   }
 
-  const [sinkRow] = await db
+  const sinkRows = await db
     .select()
     .from(observabilitySinks)
     .where(
@@ -159,19 +159,16 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
       ),
     )
     .orderBy(desc(observabilitySinks.createdAt))
-    .limit(1)
 
-  const sinkCreds = sinkRow ? await decryptJsonCredentials(sinkRow.credentialsEnc) : {}
-  const observability = createObservabilityAdapter(
-    sinkRow
-      ? {
-          id: sinkRow.id,
-          kind: sinkRow.kind as ObservabilityKind,
-          endpointUrl: sinkRow.endpointUrl,
-          credentials: sinkCreds,
-        }
-      : null,
+  const sinkConfigs = await Promise.all(
+    sinkRows.map(async (sinkRow) => ({
+      id: sinkRow.id,
+      kind: sinkRow.kind as ObservabilityKind,
+      endpointUrl: sinkRow.endpointUrl,
+      credentials: await decryptJsonCredentials(sinkRow.credentialsEnc),
+    })),
   )
+  const observability = createCompositeObservabilityAdapter(sinkConfigs)
 
   for (const plan of planned) {
     const rtMatch = roleRows.find((r) => r.role.id === plan.role.id)

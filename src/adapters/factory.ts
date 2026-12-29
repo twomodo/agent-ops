@@ -6,8 +6,10 @@ import type {
   VcsTrackerPort,
   WorkspacePort,
 } from "@/core/ports"
+import { CompositeObservabilityAdapter } from "./observability/composite"
 import { LangfuseAdapter } from "./observability/langfuse"
 import { NoopObservabilityAdapter } from "./observability/noop"
+import { OtelAdapter } from "./observability/otel"
 import { NativeAgentAdapter } from "./runtimes/native/adapter"
 import { OpenCodeAdapter } from "./runtimes/opencode/adapter"
 import { OpenHandsAdapter } from "./runtimes/openhands/adapter"
@@ -53,7 +55,21 @@ export function createObservabilityAdapter(
   if (config && config.kind === ("langfuse" as ObservabilityKind) && config.endpointUrl) {
     return new LangfuseAdapter(config)
   }
+  if (config && config.kind === ("otel" as ObservabilityKind) && config.endpointUrl) {
+    return new OtelAdapter(config)
+  }
   return new NoopObservabilityAdapter()
+}
+
+export function createCompositeObservabilityAdapter(
+  configs: ReadonlyArray<ObservabilityConfig>,
+): ObservabilityPort {
+  const sinks = configs
+    .map((cfg) => createObservabilityAdapter(cfg))
+    .filter((s) => s.kind !== "noop")
+  if (sinks.length === 0) return new NoopObservabilityAdapter()
+  if (sinks.length === 1) return sinks[0]!
+  return new CompositeObservabilityAdapter(sinks)
 }
 
 export function createWorkspaceAdapter(rootDir: string): WorkspacePort {
