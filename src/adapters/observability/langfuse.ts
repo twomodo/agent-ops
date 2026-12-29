@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto"
 import type { NormalizedAgentEvent } from "@/core/domain/types"
 import type {
   HealthResult,
@@ -32,8 +33,74 @@ export function redactUnknown(value: unknown): unknown {
   return value
 }
 
+export function toOtelTraceId(ctx: Pick<TraceContext, "runId" | "traceId">): string {
+  const compactRunId = ctx.runId.replace(/-/g, "").toLowerCase()
+  if (/^[0-9a-f]{32}$/.test(compactRunId)) {
+    return compactRunId
+  }
+  const compactTraceId = ctx.traceId.replace(/-/g, "").toLowerCase()
+  if (/^[0-9a-f]{32}$/.test(compactTraceId)) {
+    return compactTraceId
+  }
+  return createHash("sha256").update(ctx.traceId || ctx.runId).digest("hex").slice(0, 32)
+}
+
+function toRootSpanId(otelTraceId: string): string {
+  return createHash("sha256").update(`${otelTraceId}:root`).digest("hex").slice(0, 16)
+}
+
+function randomSpanId(): string {
+  return randomBytes(8).toString("hex")
+}
+
+function msToUnixNano(ms: number): string {
+  return `${BigInt(Math.max(0, Math.trunc(ms))) * 1_000_000n}`
+}
+
+interface OtelAttribute {
+  readonly key: string
+  readonly value:
+    | { readonly stringValue: string }
+    | { readonly intValue: string }
+    | { readonly doubleValue: number }
+    | { readonly boolValue: boolean }
+    | { readonly arrayValue: { readonly values: ReadonlyArray<{ readonly stringValue: string }> } }
+}
+
+function strAttr(key: string, value: string): OtelAttribute {
+  return { key, value: { stringValue: redactText(value) } }
+}
+
+function intAttr(key: string, value: number): OtelAttribute {
+  return { key, value: { intValue: String(Math.trunc(value)) } }
+}
+
+function doubleAttr(key: string, value: number): OtelAttribute {
+  return { key, value: { doubleValue: value } }
+}
+
+function strArrayAttr(key: string, values: ReadonlyArray<string>): OtelAttribute {
+  return {
+    key,
+    value: {
+      arrayValue: {
+        values: values.map((v) => ({ stringValue: redactText(v) })),
+      },
+    },
+  }
+}
+
+interface TraceState {
+  readonly startMs: number
+  readonly metadata?: Record<string, unknown>
+  promptText?: string
+  modelName?: string
+  finalOutput?: string
+}
+
 export class LangfuseAdapter implements ObservabilityPort {
   readonly kind = "langfuse" as const
+  private readonly traces = new Map<string, TraceState>()
 
   constructor(
     private readonly config: ObservabilityConfig,
@@ -55,17 +122,39 @@ export class LangfuseAdapter implements ObservabilityPort {
     return "Basic " + Buffer.from(`${publicKey}:${secretKey}`).toString("base64")
   }
 
-  private async ingest(batch: ReadonlyArray<Record<string, unknown>>): Promise<void> {
-    const res = await this.fetchFn(`${this.baseUrl(this.config)}/api/public/ingestion`, {
+  private async postOtelSpans(spans: ReadonlyArray<Record<string, unknown>>): Promise<void> {
+    const payload = {
+      resourceSpans: [
+        {
+          resource: {
+            attributes: [
+              strAttr("service.name", "agent-ops"),
+              strAttr("telemetry.sdk.name", "agent-ops-observability"),
+            ],
+          },
+          scopeSpans: [
+            {
+              scope: {
+                name: "agent-ops",
+                version: "1.0.0",
+              },
+              spans,
+            },
+          ],
+        },
+      ],
+    }
+
+    const res = await this.fetchFn(`${this.baseUrl(this.config)}/api/public/otel/v1/traces`, {
       method: "POST",
       headers: {
         authorization: this.authHeader(this.config),
         "content-type": "application/json",
       },
-      body: JSON.stringify({ batch: redactUnknown(batch) }),
+      body: JSON.stringify(payload),
     })
     if (!res.ok) {
-      throw new Error(`Langfuse ingestion failed: ${res.status} ${await res.text()}`)
+      throw new Error(`Langfuse OTLP trace export failed: ${res.status} ${await res.text()}`)
     }
   }
 
@@ -91,40 +180,162 @@ export class LangfuseAdapter implements ObservabilityPort {
     ctx: TraceContext,
     metadata?: Record<string, unknown>,
   ): Promise<{ readonly externalUrl?: string }> {
-    const now = new Date().toISOString()
-    await this.ingest([
+    const otelTraceId = toOtelTraceId(ctx)
+    const rootSpanId = toRootSpanId(otelTraceId)
+    const startMs = Date.now()
+    const cleanMeta = metadata ? (redactUnknown(metadata) as Record<string, unknown>) : undefined
+    const modelName = typeof cleanMeta?.model === "string" ? cleanMeta.model : undefined
+
+    this.traces.set(otelTraceId, {
+      startMs,
+      metadata: cleanMeta,
+      modelName,
+    })
+
+    const attrs: OtelAttribute[] = [
+      strAttr("langfuse.trace.name", `${ctx.projectSlug}:${ctx.agentRole}`),
+      strAttr("langfuse.user.id", ctx.organizationId),
+      strArrayAttr("langfuse.trace.tags", [ctx.projectSlug, ctx.agentRole, ctx.runtimeKind]),
+      strAttr("langfuse.observation.type", "span"),
+      strAttr("agentops.run_id", ctx.runId),
+      strAttr("agentops.runtime_kind", ctx.runtimeKind),
+    ]
+    if (ctx.workItemRef) {
+      attrs.push(strAttr("agentops.work_item_ref", ctx.workItemRef))
+    }
+    if (cleanMeta) {
+      attrs.push(strAttr("langfuse.trace.metadata", JSON.stringify(cleanMeta)))
+    }
+
+    await this.postOtelSpans([
       {
-        id: `${ctx.traceId}-start`,
-        type: "trace-create",
-        timestamp: now,
-        body: {
-          id: ctx.traceId,
-          name: `${ctx.projectSlug}:${ctx.agentRole}`,
-          userId: ctx.organizationId,
-          tags: [ctx.projectSlug, ctx.agentRole, ctx.runtimeKind],
-          metadata: {
-            runId: ctx.runId,
-            workItemRef: ctx.workItemRef ?? null,
-            ...metadata,
-          },
-        },
+        traceId: otelTraceId,
+        spanId: rootSpanId,
+        name: `${ctx.projectSlug}:${ctx.agentRole}`,
+        kind: 1,
+        startTimeUnixNano: msToUnixNano(startMs),
+        endTimeUnixNano: msToUnixNano(startMs + 1),
+        attributes: attrs,
+        status: { code: 1 },
       },
     ])
-    return { externalUrl: `${this.baseUrl(this.config)}/trace/${ctx.traceId}` }
+
+    return { externalUrl: `${this.baseUrl(this.config)}/trace/${otelTraceId}` }
   }
 
   async recordEvent(ctx: TraceContext, event: NormalizedAgentEvent): Promise<void> {
-    const type = event.type === "message" ? "generation-create" : "span-create"
-    await this.ingest([
-      {
-        id: `${ctx.traceId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        type,
-        timestamp: event.at,
-        body: {
-          traceId: ctx.traceId,
-          name: event.type === "tool_call" ? `tool:${event.tool}` : event.type,
-          input: event,
+    const otelTraceId = toOtelTraceId(ctx)
+    const rootSpanId = toRootSpanId(otelTraceId)
+    const state = this.traces.get(otelTraceId)
+    const eventMs = Date.parse(event.at) || Date.now()
+
+    if (event.type === "message" && event.role === "system") {
+      if (state) {
+        state.promptText = event.text
+        if (event.model) {
+          state.modelName = `${event.model.providerId}/${event.model.modelId}`
+        }
+      }
+      await this.postOtelSpans([
+        {
+          traceId: otelTraceId,
+          spanId: randomSpanId(),
+          parentSpanId: rootSpanId,
+          name: "task-prompt",
+          kind: 1,
+          startTimeUnixNano: msToUnixNano(eventMs),
+          endTimeUnixNano: msToUnixNano(eventMs + 1),
+          attributes: [
+            strAttr("langfuse.observation.type", "span"),
+            strAttr("langfuse.observation.input", event.text),
+          ],
+          status: { code: 1 },
         },
+      ])
+      return
+    }
+
+    if (event.type === "message" && event.role === "assistant") {
+      if (state) {
+        state.finalOutput = event.text
+      }
+      const model = event.model
+        ? `${event.model.providerId}/${event.model.modelId}`
+        : state?.modelName
+      const attrs: OtelAttribute[] = [
+        strAttr("langfuse.observation.type", "generation"),
+        strAttr("langfuse.observation.output", event.text),
+      ]
+      if (state?.promptText) {
+        attrs.push(strAttr("langfuse.observation.input", state.promptText))
+      }
+      if (model) {
+        attrs.push(strAttr("gen_ai.request.model", model))
+      }
+
+      await this.postOtelSpans([
+        {
+          traceId: otelTraceId,
+          spanId: randomSpanId(),
+          parentSpanId: rootSpanId,
+          name: "assistant-generation",
+          kind: 1,
+          startTimeUnixNano: msToUnixNano(state?.startMs ?? eventMs),
+          endTimeUnixNano: msToUnixNano(eventMs),
+          attributes: attrs,
+          status: { code: 1 },
+        },
+      ])
+      return
+    }
+
+    if (event.type === "usage") {
+      const attrs: OtelAttribute[] = [strAttr("langfuse.observation.type", "generation")]
+      if (state?.modelName) {
+        attrs.push(strAttr("gen_ai.request.model", state.modelName))
+      }
+      if (typeof event.inputTokens === "number") {
+        attrs.push(intAttr("gen_ai.usage.input_tokens", event.inputTokens))
+      }
+      if (typeof event.outputTokens === "number") {
+        attrs.push(intAttr("gen_ai.usage.output_tokens", event.outputTokens))
+      }
+      if (typeof event.costUsd === "number") {
+        attrs.push(doubleAttr("gen_ai.usage.cost", event.costUsd))
+      }
+
+      await this.postOtelSpans([
+        {
+          traceId: otelTraceId,
+          spanId: randomSpanId(),
+          parentSpanId: rootSpanId,
+          name: "token-usage",
+          kind: 1,
+          startTimeUnixNano: msToUnixNano(eventMs),
+          endTimeUnixNano: msToUnixNano(eventMs + 1),
+          attributes: attrs,
+          status: { code: 1 },
+        },
+      ])
+      return
+    }
+
+    const cleanEvent = redactUnknown(event)
+    const spanName = event.type === "tool_call" ? `tool:${event.tool}` : event.type
+    await this.postOtelSpans([
+      {
+        traceId: otelTraceId,
+        spanId: randomSpanId(),
+        parentSpanId: rootSpanId,
+        name: spanName,
+        kind: 1,
+        startTimeUnixNano: msToUnixNano(eventMs),
+        endTimeUnixNano: msToUnixNano(eventMs + 1),
+        attributes: [
+          strAttr("langfuse.observation.type", "span"),
+          strAttr("langfuse.observation.input", JSON.stringify(cleanEvent)),
+        ],
+        status: event.type === "error" ? { code: 2, message: redactText(event.message) } : { code: 1 },
       },
     ])
   }
@@ -133,34 +344,70 @@ export class LangfuseAdapter implements ObservabilityPort {
     ctx: TraceContext,
     score: { readonly name: string; readonly value: number | string; readonly comment?: string },
   ): Promise<void> {
-    await this.ingest([
-      {
-        id: `${ctx.traceId}-score-${score.name}`,
-        type: "score-create",
-        timestamp: new Date().toISOString(),
-        body: {
-          traceId: ctx.traceId,
+    const otelTraceId = toOtelTraceId(ctx)
+    const res = await this.fetchFn(`${this.baseUrl(this.config)}/api/public/scores`, {
+      method: "POST",
+      headers: {
+        authorization: this.authHeader(this.config),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(
+        redactUnknown({
+          traceId: otelTraceId,
           name: score.name,
           value: score.value,
           comment: score.comment,
-        },
-      },
-    ])
+        }),
+      ),
+    })
+    if (!res.ok) {
+      throw new Error(`Langfuse score export failed: ${res.status} ${await res.text()}`)
+    }
   }
 
   async endRunTrace(
     ctx: TraceContext,
     outcome: { readonly status: string; readonly error?: string; readonly durationMs: number },
   ): Promise<void> {
-    await this.ingest([
+    const otelTraceId = toOtelTraceId(ctx)
+    const rootSpanId = toRootSpanId(otelTraceId)
+    const state = this.traces.get(otelTraceId)
+    const endMs = Date.now()
+    const startMs = state?.startMs ?? Math.max(0, endMs - outcome.durationMs)
+    this.traces.delete(otelTraceId)
+
+    const attrs: OtelAttribute[] = [
+      strAttr("langfuse.trace.name", `${ctx.projectSlug}:${ctx.agentRole}`),
+      strAttr("langfuse.user.id", ctx.organizationId),
+      strArrayAttr("langfuse.trace.tags", [ctx.projectSlug, ctx.agentRole, ctx.runtimeKind]),
+      strAttr("langfuse.observation.type", "span"),
+      strAttr(
+        "langfuse.trace.output",
+        JSON.stringify(
+          redactUnknown({
+            ...outcome,
+            finalOutput: state?.finalOutput ?? null,
+          }),
+        ),
+      ),
+    ]
+    if (state?.promptText) {
+      attrs.push(strAttr("langfuse.trace.input", state.promptText))
+    }
+
+    await this.postOtelSpans([
       {
-        id: `${ctx.traceId}-end`,
-        type: "trace-create",
-        timestamp: new Date().toISOString(),
-        body: {
-          id: ctx.traceId,
-          output: outcome,
-        },
+        traceId: otelTraceId,
+        spanId: rootSpanId,
+        name: `${ctx.projectSlug}:${ctx.agentRole}`,
+        kind: 1,
+        startTimeUnixNano: msToUnixNano(startMs),
+        endTimeUnixNano: msToUnixNano(Math.max(startMs + 1, endMs)),
+        attributes: attrs,
+        status:
+          outcome.status === "failed"
+            ? { code: 2, message: redactText(outcome.error ?? "Run failed") }
+            : { code: 1 },
       },
     ])
   }
