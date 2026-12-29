@@ -4,12 +4,12 @@ This document defines how **AgentOps** is planned, built, reviewed, and released
 
 ---
 
-## 1. Core Workflow (Issue → PR → Review → Merge)
+## 1. Core Workflow (Issue → MR/PR → Review → Merge)
 
-Every non-trivial change follows a strict, auditable lifecycle driven by GitHub Issues, Pull Requests, and Labels:
+Every non-trivial change follows a strict, auditable lifecycle driven by **GitLab Issues & Milestones** (with dual-mirror sync to **GitHub**), Merge/Pull Requests, and Labels:
 
 1. **Plan & Specify (Human + Planner Agent)**
-   - Break goals into small, vertical, independently testable issues using `.github/ISSUE_TEMPLATE/task.md`.
+   - Group work into **Milestones** (`M1`, `M2`, ...) and break goals into small, vertical, independently testable issues using `.gitlab/issue_templates/task.md` (or `.github/ISSUE_TEMPLATE/task.md`).
    - Every issue must state: **Goal**, **Acceptance Criteria**, **Layers & Files**, **Out of Scope**, **Test Plan**, and **Dependencies** (`- #123`).
    - If a change introduces a new port, alters the database schema significantly, or changes an architectural boundary, label it `needs-adr` and write an ADR in `docs/adr/` first.
 2. **Ready for Implementation**
@@ -18,16 +18,17 @@ Every non-trivial change follows a strict, auditable lifecycle driven by GitHub 
 3. **Implement (Human or Coder Agent)**
    - Work in a dedicated feature branch (never commit or push directly to `main`).
    - Follow `AGENTS.md` and `docs/architecture.md` strictly.
-   - Run all local verification checks (`pnpm check`) before opening or updating a PR.
-   - Open a PR using `.github/pull_request_template.md` linked to the issue (`Closes #123`).
+   - Run all local verification checks (`pnpm check && pnpm build`) before opening or updating an MR/PR.
+   - Open an MR/PR using `.gitlab/merge_request_templates/Default.md` (or `.github/pull_request_template.md`) linked to the issue (`Closes #123`).
 4. **Automated CI + Code Review**
-   - All CI checks (typecheck, lint, unit/integration tests, architecture boundary checks) must be green.
+   - All CI checks (`pnpm check`: typecheck, lint, architecture boundary check, unit/adapter tests) must be green.
    - A reviewer (human or `reviewer` agent) validates the diff against the issue's acceptance criteria and `AGENTS.md`.
    - If changes are requested (`review:changes`), address every comment in a follow-up commit.
    - After 5 review rounds without approval, escalate to the owner (`needs-owner`).
-5. **Merge**
+5. **Merge & Mirror Sync**
    - Only the repository owner (or an explicitly approved human maintainer) merges into `main`.
-   - PRs labeled `needs-adr` are reviewed by the planner/owner rather than automated code reviewers.
+   - PRs/MRs labeled `needs-adr` are reviewed by the planner/owner rather than automated code reviewers.
+   - Keep `main` synchronized across mirrored remotes (GitLab and GitHub).
 
 ---
 
@@ -40,7 +41,9 @@ These labels form the shared contract between humans, external agents, and Agent
 | `status:ready` | Issue is well-specified and ready to be picked up. |
 | `status:in-progress` | Currently being worked on (prevents duplicate assignment). |
 | `status:blocked` | Blocked by an error, missing decision, or external dependency. |
+| `agent:planner` | Eligible for automated issue analysis/planning by a planner agent. |
 | `agent:coder` | Eligible for automated implementation by a coding agent. |
+| `agent:reviewer` | Eligible for automated MR/PR review by a reviewer agent. |
 | `review:changes` | PR requires fixes based on review or collaborator comments. |
 | `needs-adr` | Requires an Architecture Decision Record before implementation. |
 | `needs-owner` | Requires human owner decision or merge (e.g., review limit reached). |

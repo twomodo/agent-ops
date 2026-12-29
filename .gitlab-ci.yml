@@ -1,0 +1,14 @@
+stages:
+  - verify
+
+verify:check:
+  stage: verify
+  image: node:22-slim
+  before_script:
+    - corepack enable
+    - pnpm install --frozen-lockfile --config.strict-dep-builds=false
+  script:
+    - pnpm check
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
