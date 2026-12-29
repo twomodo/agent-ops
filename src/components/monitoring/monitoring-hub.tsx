@@ -1,6 +1,6 @@
 "use client"
 
-import { LineChart, Lock, Plus } from "lucide-react"
+import { LineChart, Lock, Plus, PlugZap, Trash2 } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -20,6 +20,7 @@ interface SinkItem {
 
 export function MonitoringHub(): React.ReactElement {
   const t = useTranslations("monitoring")
+  const tc = useTranslations("common")
   const [sinks, setSinks] = useState<SinkItem[]>([])
   const [name, setName] = useState("")
   const [kind, setKind] = useState<"langfuse" | "otel">("langfuse")
@@ -71,6 +72,18 @@ export function MonitoringHub(): React.ReactElement {
     } finally {
       setSubmitting(false)
     }
+  }
+
+  async function testSink(id: string) {
+    setNote(null)
+    const res = await fetch(`/api/v1/monitoring/${id}/test`, { method: "POST" })
+    const json = (await res.json()) as { ok: boolean; details?: string }
+    setNote(`${t("statusLabel")}: ${json.ok ? "OK" : "ERROR"} (${json.details ?? ""})`)
+  }
+
+  async function deleteSink(id: string) {
+    await fetch(`/api/v1/monitoring/${id}`, { method: "DELETE" })
+    await loadSinks()
   }
 
   return (
@@ -197,6 +210,18 @@ export function MonitoringHub(): React.ReactElement {
                           <Lock className="h-2.5 w-2.5" />
                         </Badge>
                       )}
+                      <Button size="sm" variant="outline" onClick={() => void testSink(s.id)}>
+                        <PlugZap className="h-3 w-3" />
+                        {tc("testConnection")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => void deleteSink(s.id)}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
                     </div>
                   </div>
                 ))}

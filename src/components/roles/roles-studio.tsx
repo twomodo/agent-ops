@@ -1,6 +1,6 @@
 "use client"
 
-import { Bot, Plus, ShieldCheck } from "lucide-react"
+import { Bot, Plus, Power, ShieldCheck, Trash2 } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -17,6 +17,7 @@ interface RoleRow {
   readonly fallbackModelId: string | null
   readonly systemPrompt: string
   readonly triggers: string[]
+  readonly enabled: boolean
   readonly runtimeName: string
   readonly runtimeKind: string
   readonly providerName: string | null
@@ -30,6 +31,7 @@ interface OptionItem {
 
 export function RolesStudio(): React.ReactElement {
   const t = useTranslations("roles")
+  const tc = useTranslations("common")
   const [roles, setRoles] = useState<RoleRow[]>([])
   const [runtimes, setRuntimes] = useState<OptionItem[]>([])
   const [providers, setProviders] = useState<OptionItem[]>([])
@@ -107,6 +109,20 @@ export function RolesStudio(): React.ReactElement {
     } finally {
       setSubmitting(false)
     }
+  }
+
+  async function toggleRole(role: RoleRow) {
+    await fetch(`/api/v1/roles/${role.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: !role.enabled }),
+    })
+    await loadAll()
+  }
+
+  async function deleteRole(id: string) {
+    await fetch(`/api/v1/roles/${id}`, { method: "DELETE" })
+    await loadAll()
   }
 
   return (
@@ -302,6 +318,21 @@ export function RolesStudio(): React.ReactElement {
                         ))}
                       </div>
                     )}
+                    <div className="mt-3 flex items-center gap-2">
+                      <Button size="sm" variant="outline" onClick={() => void toggleRole(r)}>
+                        <Power className="h-3 w-3" />
+                        {r.enabled ? tc("disable") : tc("enable")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => void deleteRole(r.id)}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {tc("delete")}
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>

@@ -76,6 +76,10 @@ export interface VcsTrackerPort {
     project: Project,
     input: { readonly title: string; readonly body: string; readonly headBranch: string; readonly baseBranch: string },
   ): Promise<ChangeRequest>
+  ensureWebhook?(
+    project: Project,
+    input: { readonly url: string; readonly secret: string },
+  ): Promise<{ readonly id: string; readonly created: boolean; readonly url: string }>
 }
 
 export interface TunnelConfig {

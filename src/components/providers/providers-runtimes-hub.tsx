@@ -1,6 +1,6 @@
 "use client"
 
-import { Cpu, KeyRound, Lock, Plus, Server } from "lucide-react"
+import { Cpu, KeyRound, Lock, Plus, PlugZap, Server, Trash2 } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -29,8 +29,12 @@ interface RuntimeItem {
 
 export function ProvidersRuntimesHub(): React.ReactElement {
   const t = useTranslations("providersHub")
+  const tc = useTranslations("common")
   const [providers, setProviders] = useState<ProviderItem[]>([])
   const [runtimes, setRuntimes] = useState<RuntimeItem[]>([])
+  const [feedback, setFeedback] = useState<{ readonly type: "ok" | "err"; readonly text: string } | null>(
+    null,
+  )
 
   const [pName, setPName] = useState("")
   const [pKind, setPKind] = useState("litellm")
@@ -39,9 +43,9 @@ export function ProvidersRuntimesHub(): React.ReactElement {
   const [pSaving, setPSaving] = useState(false)
 
   const [rName, setRName] = useState("")
-  const [rKind, setRKind] = useState("opencode")
+  const [rKind, setRKind] = useState("native")
   const [rUrl, setRUrl] = useState("")
-  const [rMode, setRMode] = useState("shared")
+  const [rMode, setRMode] = useState("remote")
   const [rSecret, setRSecret] = useState("")
   const [rSaving, setRSaving] = useState(false)
 
@@ -50,14 +54,8 @@ export function ProvidersRuntimesHub(): React.ReactElement {
       fetch("/api/v1/providers", { cache: "no-store" }),
       fetch("/api/v1/runtimes", { cache: "no-store" }),
     ])
-    if (pRes.ok) {
-      const data = (await pRes.json()) as { providers: ProviderItem[] }
-      setProviders(data.providers)
-    }
-    if (rRes.ok) {
-      const data = (await rRes.json()) as { runtimes: RuntimeItem[] }
-      setRuntimes(data.runtimes)
-    }
+    if (pRes.ok) setProviders(((await pRes.json()) as { providers: ProviderItem[] }).providers)
+    if (rRes.ok) setRuntimes(((await rRes.json()) as { runtimes: RuntimeItem[] }).runtimes)
   }, [])
 
   useEffect(() => {
@@ -67,6 +65,7 @@ export function ProvidersRuntimesHub(): React.ReactElement {
   async function saveProvider(e: React.FormEvent) {
     e.preventDefault()
     setPSaving(true)
+    setFeedback(null)
     try {
       const res = await fetch("/api/v1/providers", {
         method: "POST",
@@ -92,6 +91,7 @@ export function ProvidersRuntimesHub(): React.ReactElement {
   async function saveRuntime(e: React.FormEvent) {
     e.preventDefault()
     setRSaving(true)
+    setFeedback(null)
     try {
       const res = await fetch("/api/v1/runtimes", {
         method: "POST",
@@ -115,12 +115,46 @@ export function ProvidersRuntimesHub(): React.ReactElement {
     }
   }
 
+  async function testResource(path: string) {
+    setFeedback(null)
+    const res = await fetch(path, { method: "POST" })
+    const json = (await res.json()) as { ok: boolean; details?: string }
+    setFeedback({
+      type: json.ok ? "ok" : "err",
+      text: json.details ?? (json.ok ? "OK" : "Connection failed"),
+    })
+    await loadAll()
+  }
+
+  async function deleteResource(path: string) {
+    setFeedback(null)
+    const res = await fetch(path, { method: "DELETE" })
+    if (!res.ok) {
+      const json = (await res.json()) as { error?: string }
+      setFeedback({ type: "err", text: json.error ?? "Delete failed" })
+      return
+    }
+    await loadAll()
+  }
+
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <div className="text-start">
         <h1 className="text-2xl font-semibold tracking-tight">{t("heading")}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
       </div>
+
+      {feedback && (
+        <div
+          className={`rounded-lg border px-4 py-2.5 text-sm ${
+            feedback.type === "ok"
+              ? "border-success/40 bg-success/10 text-success"
+              : "border-destructive/40 bg-destructive/10 text-destructive"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
 
       <section className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -196,26 +230,47 @@ export function ProvidersRuntimesHub(): React.ReactElement {
                 providers.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background/60 p-3 text-xs"
+                    className="flex flex-col gap-2 rounded-lg border border-border bg-background/60 p-3 text-xs"
                   >
-                    <div>
-                      <div className="font-medium text-foreground">{p.name}</div>
-                      {p.baseUrl && (
-                        <div className="font-mono text-[11px] text-muted-foreground">
-                          {p.baseUrl}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Badge variant="default" className="font-mono">
-                        {p.kind}
-                      </Badge>
-                      {p.hasCredentials && (
-                        <Badge variant="success">
-                          <Lock className="h-2.5 w-2.5" />
-                          {t("encryptedBadge")}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-medium text-foreground">{p.name}</div>
+                        {p.baseUrl && (
+                          <div className="font-mono text-[11px] text-muted-foreground">
+                            {p.baseUrl}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant="default" className="font-mono">
+                          {p.kind}
                         </Badge>
-                      )}
+                        {p.hasCredentials && (
+                          <Badge variant="success">
+                            <Lock className="h-2.5 w-2.5" />
+                            {t("encryptedBadge")}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void testResource(`/api/v1/providers/${p.id}/test`)}
+                      >
+                        <PlugZap className="h-3 w-3" />
+                        {tc("testConnection")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => void deleteResource(`/api/v1/providers/${p.id}`)}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {tc("delete")}
+                      </Button>
                     </div>
                   </div>
                 ))
@@ -253,12 +308,12 @@ export function ProvidersRuntimesHub(): React.ReactElement {
                     onChange={(e) => setRKind(e.target.value)}
                     className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
                   >
+                    <option value="native">Native AgentOps (LiteLLM / OpenRouter)</option>
                     <option value="opencode">OpenCode</option>
                     <option value="openhands">OpenHands</option>
                     <option value="claude-cli">Claude Code CLI</option>
                     <option value="codex-cli">Codex CLI</option>
                     <option value="acp">ACP Agent</option>
-                    <option value="native">Native AgentOps</option>
                   </select>
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -308,23 +363,44 @@ export function ProvidersRuntimesHub(): React.ReactElement {
                 runtimes.map((r) => (
                   <div
                     key={r.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background/60 p-3 text-xs"
+                    className="flex flex-col gap-2 rounded-lg border border-border bg-background/60 p-3 text-xs"
                   >
-                    <div>
-                      <div className="font-medium text-foreground">{r.name}</div>
-                      {r.endpointUrl && (
-                        <div className="font-mono text-[11px] text-muted-foreground">
-                          {r.endpointUrl}
-                        </div>
-                      )}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-medium text-foreground">{r.name}</div>
+                        {r.endpointUrl && (
+                          <div className="font-mono text-[11px] text-muted-foreground">
+                            {r.endpointUrl}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant="default" className="font-mono">
+                          {r.kind}
+                        </Badge>
+                        <Badge variant="secondary" className="font-mono">
+                          {r.workspaceMode}
+                        </Badge>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <Badge variant="default" className="font-mono">
-                        {r.kind}
-                      </Badge>
-                      <Badge variant="secondary" className="font-mono">
-                        {r.workspaceMode}
-                      </Badge>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void testResource(`/api/v1/runtimes/${r.id}/test`)}
+                      >
+                        <PlugZap className="h-3 w-3" />
+                        {tc("testConnection")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => void deleteResource(`/api/v1/runtimes/${r.id}`)}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {tc("delete")}
+                      </Button>
                     </div>
                   </div>
                 ))

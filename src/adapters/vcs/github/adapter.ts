@@ -215,4 +215,47 @@ export class GitHubAdapter implements VcsTrackerPort {
       mergeable: pr.mergeable !== false,
     }
   }
+
+  async ensureWebhook(
+    project: Project,
+    input: { readonly url: string; readonly secret: string },
+  ): Promise<{ readonly id: string; readonly created: boolean; readonly url: string }> {
+    const hooks = await this.request<Array<{ id: number; config?: { url?: string } }>>(
+      "GET",
+      `/repos/${project.repoFullName}/hooks`,
+    )
+    const body = {
+      name: "web",
+      active: true,
+      events: [
+        "issues",
+        "issue_comment",
+        "pull_request",
+        "pull_request_review",
+        "check_suite",
+        "check_run",
+      ],
+      config: {
+        url: input.url,
+        content_type: "json",
+        secret: input.secret,
+        insecure_ssl: input.url.startsWith("https://") ? "0" : "1",
+      },
+    }
+    const existing = hooks.find((h) => h.config?.url === input.url)
+    if (existing) {
+      const updated = await this.request<{ id: number }>(
+        "PATCH",
+        `/repos/${project.repoFullName}/hooks/${existing.id}`,
+        body,
+      )
+      return { id: String(updated.id), created: false, url: input.url }
+    }
+    const created = await this.request<{ id: number }>(
+      "POST",
+      `/repos/${project.repoFullName}/hooks`,
+      body,
+    )
+    return { id: String(created.id), created: true, url: input.url }
+  }
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { FolderGit2, GitBranch, Play, Plus } from "lucide-react"
+import { FolderGit2, GitBranch, Lock, Play, Plus, PlugZap, Power, Trash2, Webhook } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -16,20 +16,25 @@ interface ProjectRow {
   readonly defaultBranch: string
   readonly maxConcurrentJobs: number
   readonly vcsKind: string
+  readonly apiBaseUrl: string | null
+  readonly hasAccessToken: boolean
   readonly enabled: boolean
 }
 
 export function ProjectsManager(): React.ReactElement {
   const t = useTranslations("projects")
+  const tc = useTranslations("common")
   const [projects, setProjects] = useState<ProjectRow[]>([])
   const [slug, setSlug] = useState("")
   const [repoFullName, setRepoFullName] = useState("")
   const [vcsKind, setVcsKind] = useState<"gitlab" | "github_pat">("gitlab")
+  const [apiBaseUrl, setApiBaseUrl] = useState("https://gitlab.ritonhub.ir/api/v4")
+  const [accessToken, setAccessToken] = useState("")
   const [defaultBranch, setDefaultBranch] = useState("main")
   const [maxConcurrentJobs, setMaxConcurrentJobs] = useState("1")
   const [webhookSecret, setWebhookSecret] = useState("")
   const [submitting, setSubmitting] = useState(false)
-  const [triggeringId, setTriggeringId] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<{ readonly type: "ok" | "err"; readonly text: string } | null>(
     null,
   )
@@ -58,6 +63,8 @@ export function ProjectsManager(): React.ReactElement {
           slug,
           repoFullName,
           vcsKind,
+          apiBaseUrl: apiBaseUrl || undefined,
+          accessToken: accessToken || undefined,
           defaultBranch,
           maxConcurrentJobs: Number(maxConcurrentJobs),
           webhookSecret: webhookSecret || undefined,
@@ -70,6 +77,7 @@ export function ProjectsManager(): React.ReactElement {
       }
       setSlug("")
       setRepoFullName("")
+      setAccessToken("")
       setWebhookSecret("")
       await loadProjects()
     } finally {
@@ -78,7 +86,7 @@ export function ProjectsManager(): React.ReactElement {
   }
 
   async function handleTrigger(projectId: string) {
-    setTriggeringId(projectId)
+    setBusyId(projectId)
     setFeedback(null)
     try {
       const res = await fetch(`/api/v1/projects/${projectId}/trigger`, { method: "POST" })
@@ -89,7 +97,68 @@ export function ProjectsManager(): React.ReactElement {
       }
       setFeedback({ type: "ok", text: t("triggeredSuccess", { jobId: json.jobId.slice(0, 8) }) })
     } finally {
-      setTriggeringId(null)
+      setBusyId(null)
+    }
+  }
+
+  async function handleTest(projectId: string) {
+    setBusyId(projectId)
+    setFeedback(null)
+    try {
+      const res = await fetch(`/api/v1/projects/${projectId}/test`, { method: "POST" })
+      const json = (await res.json()) as { ok: boolean; details?: string }
+      setFeedback({
+        type: json.ok ? "ok" : "err",
+        text: json.details ?? (json.ok ? "OK" : "Connection failed"),
+      })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleRegisterWebhook(projectId: string) {
+    setBusyId(projectId)
+    setFeedback(null)
+    try {
+      const res = await fetch(`/api/v1/projects/${projectId}/webhook`, { method: "POST" })
+      const json = (await res.json()) as { ok: boolean; details?: string }
+      setFeedback({
+        type: json.ok ? "ok" : "err",
+        text: json.details ?? (json.ok ? "Webhook registered" : "Failed to register webhook"),
+      })
+      await loadProjects()
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleToggle(project: ProjectRow) {
+    setBusyId(project.id)
+    try {
+      await fetch(`/api/v1/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled: !project.enabled }),
+      })
+      await loadProjects()
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleDelete(projectId: string) {
+    setBusyId(projectId)
+    setFeedback(null)
+    try {
+      const res = await fetch(`/api/v1/projects/${projectId}`, { method: "DELETE" })
+      if (!res.ok) {
+        const json = (await res.json()) as { error?: string }
+        setFeedback({ type: "err", text: json.error ?? "Failed to delete project" })
+        return
+      }
+      await loadProjects()
+    } finally {
+      setBusyId(null)
     }
   }
 
@@ -122,16 +191,38 @@ export function ProjectsManager(): React.ReactElement {
             <CardDescription>{t("formDescription")}</CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleCreate} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="slug">{t("slugLabel")}</Label>
-                <Input
-                  id="slug"
-                  required
-                  placeholder={t("slugPlaceholder")}
-                  value={slug}
-                  onChange={(e) => setSlug(e.target.value)}
-                />
+            <form onSubmit={handleCreate} className="flex flex-col gap-3.5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="slug">{t("slugLabel")}</Label>
+                  <Input
+                    id="slug"
+                    required
+                    placeholder={t("slugPlaceholder")}
+                    value={slug}
+                    onChange={(e) => setSlug(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="vcs">{t("vcsLabel")}</Label>
+                  <select
+                    id="vcs"
+                    value={vcsKind}
+                    onChange={(e) => {
+                      const next = e.target.value as "gitlab" | "github_pat"
+                      setVcsKind(next)
+                      setApiBaseUrl(
+                        next === "gitlab"
+                          ? "https://gitlab.ritonhub.ir/api/v4"
+                          : "https://api.github.com",
+                      )
+                    }}
+                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+                  >
+                    <option value="gitlab">{t("vcsGitlab")}</option>
+                    <option value="github_pat">{t("vcsGithub")}</option>
+                  </select>
+                </div>
               </div>
 
               <div className="flex flex-col gap-1.5">
@@ -145,20 +236,29 @@ export function ProjectsManager(): React.ReactElement {
                 />
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="vcs">{t("vcsLabel")}</Label>
-                  <select
-                    id="vcs"
-                    value={vcsKind}
-                    onChange={(e) => setVcsKind(e.target.value as "gitlab" | "github_pat")}
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="gitlab">{t("vcsGitlab")}</option>
-                    <option value="github_pat">{t("vcsGithub")}</option>
-                  </select>
-                </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="apiBaseUrl">{tc("apiBaseUrlLabel")}</Label>
+                <Input
+                  id="apiBaseUrl"
+                  type="url"
+                  placeholder={tc("apiBaseUrlPlaceholder")}
+                  value={apiBaseUrl}
+                  onChange={(e) => setApiBaseUrl(e.target.value)}
+                />
+              </div>
 
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="accessToken">{tc("accessTokenLabel")}</Label>
+                <Input
+                  id="accessToken"
+                  type="password"
+                  placeholder={tc("accessTokenPlaceholder")}
+                  value={accessToken}
+                  onChange={(e) => setAccessToken(e.target.value)}
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="branch">{t("branchLabel")}</Label>
                   <Input
@@ -168,9 +268,6 @@ export function ProjectsManager(): React.ReactElement {
                     onChange={(e) => setDefaultBranch(e.target.value)}
                   />
                 </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="concurrency">{t("concurrencyLabel")}</Label>
                   <Input
@@ -182,17 +279,17 @@ export function ProjectsManager(): React.ReactElement {
                     onChange={(e) => setMaxConcurrentJobs(e.target.value)}
                   />
                 </div>
+              </div>
 
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="secret">{t("secretLabel")}</Label>
-                  <Input
-                    id="secret"
-                    type="password"
-                    placeholder={t("secretPlaceholder")}
-                    value={webhookSecret}
-                    onChange={(e) => setWebhookSecret(e.target.value)}
-                  />
-                </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="secret">{t("secretLabel")}</Label>
+                <Input
+                  id="secret"
+                  type="password"
+                  placeholder={t("secretPlaceholder")}
+                  value={webhookSecret}
+                  onChange={(e) => setWebhookSecret(e.target.value)}
+                />
               </div>
 
               <Button type="submit" disabled={submitting}>
@@ -219,35 +316,86 @@ export function ProjectsManager(): React.ReactElement {
                 {projects.map((p) => (
                   <div
                     key={p.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background/60 p-4"
+                    className="flex flex-col gap-3 rounded-lg border border-border bg-background/60 p-4"
                   >
-                    <div className="text-start">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-sm font-medium">{p.repoFullName}</span>
-                        <Badge variant="default">
-                          {p.vcsKind === "gitlab" ? t("vcsGitlab") : t("vcsGithub")}
-                        </Badge>
-                      </div>
-                      <div className="mt-1.5 flex items-center gap-3 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 font-mono">
-                          <GitBranch className="h-3 w-3" />
-                          {t("branchMeta")}: {p.defaultBranch}
-                        </span>
-                        <span className="font-mono">
-                          {t("concurrencyMeta")}: {p.maxConcurrentJobs}
-                        </span>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="text-start">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-medium">{p.repoFullName}</span>
+                          <Badge variant="default">
+                            {p.vcsKind === "gitlab" ? t("vcsGitlab") : t("vcsGithub")}
+                          </Badge>
+                          <Badge variant={p.enabled ? "success" : "secondary"}>
+                            {p.enabled ? tc("enabled") : tc("disabled")}
+                          </Badge>
+                          {p.hasAccessToken && (
+                            <Badge variant="secondary">
+                              <Lock className="h-2.5 w-2.5" />
+                              {tc("tokenStoredBadge")}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                          <span className="inline-flex items-center gap-1 font-mono">
+                            <GitBranch className="h-3 w-3" />
+                            {t("branchMeta")}: {p.defaultBranch}
+                          </span>
+                          <span className="font-mono">
+                            {t("concurrencyMeta")}: {p.maxConcurrentJobs}
+                          </span>
+                          {p.apiBaseUrl && <span className="font-mono">{p.apiBaseUrl}</span>}
+                        </div>
                       </div>
                     </div>
 
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={triggeringId === p.id}
-                      onClick={() => void handleTrigger(p.id)}
-                    >
-                      <Play className="h-3.5 w-3.5" />
-                      {triggeringId === p.id ? t("triggering") : t("triggerPass")}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busyId === p.id}
+                        onClick={() => void handleTrigger(p.id)}
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        {t("triggerPass")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === p.id}
+                        onClick={() => void handleTest(p.id)}
+                      >
+                        <PlugZap className="h-3.5 w-3.5" />
+                        {tc("testConnection")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === p.id}
+                        onClick={() => void handleRegisterWebhook(p.id)}
+                      >
+                        <Webhook className="h-3.5 w-3.5" />
+                        {tc("registerWebhook")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === p.id}
+                        onClick={() => void handleToggle(p)}
+                      >
+                        <Power className="h-3.5 w-3.5" />
+                        {p.enabled ? tc("disable") : tc("enable")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyId === p.id}
+                        onClick={() => void handleDelete(p.id)}
+                        className="text-destructive hover:text-destructive"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {tc("delete")}
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>

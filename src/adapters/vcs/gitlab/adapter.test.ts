@@ -69,3 +69,28 @@ test("GitLabAdapter lists open issues and maps state cleanly", async () => {
   assert.equal(items[0]?.ref, "5")
   assert.equal(items[0]?.state, "open")
 })
+
+test("GitLabAdapter ensureWebhook creates or updates project webhook idempotently", async () => {
+  const calls: string[] = []
+  const mockFetch = (async (input: string | URL, init?: RequestInit) => {
+    const method = init?.method ?? "GET"
+    const url = String(input)
+    calls.push(`${method} ${new URL(url).pathname}`)
+    if (method === "GET") {
+      return new Response(JSON.stringify([]), { status: 200 })
+    }
+    return new Response(
+      JSON.stringify({ id: 99, url: "https://agent-ops.ritonhub.ir/api/webhooks/gitlab" }),
+      { status: 201 },
+    )
+  }) as typeof fetch
+
+  const adapter = new GitLabAdapter("glpat-tok", "https://gitlab.ritonhub.ir/api/v4", mockFetch)
+  const result = await adapter.ensureWebhook(project, {
+    url: "https://agent-ops.ritonhub.ir/api/webhooks/gitlab",
+    secret: "whsec_123",
+  })
+  assert.equal(result.created, true)
+  assert.equal(result.id, "99")
+  assert.ok(calls.includes("POST /api/v4/projects/ai%2Fagent-ops/hooks"))
+})
