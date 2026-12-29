@@ -2,7 +2,7 @@
   "app": {
     "name": "AgentOps",
     "tagline": "Vendor-neutral control plane for autonomous coding agents",
-    "phaseBadge": "Phase 4 Control Plane"
+    "phaseBadge": "Phase 5 Enterprise"
   },
   "nav": {
     "missionControl": "Mission Control",
@@ -10,6 +10,7 @@
     "agents": "Agent Roles",
     "providers": "Providers & Runtimes",
     "monitoring": "Monitoring",
+    "settings": "Settings & SSO",
     "comingSoon": "Soon"
   },
   "locale": {
@@ -144,5 +145,33 @@
     "listTitle": "Connected Sinks",
     "listEmpty": "No observability sinks configured yet (Noop adapter active).",
     "statusLabel": "Status"
+  },
+  "settings": {
+    "heading": "Tunnels, Enterprise SSO & Audit",
+    "subtitle": "Configure pluggable webhook ingress adapters, OIDC/SSO identity providers (Keycloak, Authentik, Okta), and review audit logs.",
+    "tunnelFormTitle": "Add Ingress / Tunnel",
+    "tunnelFormDesc": "Choose Direct URL (Coolify/Dokploy/K8s), Cloudflare Tunnel, ngrok, or Tailscale.",
+    "tunnelName": "Tunnel Name",
+    "tunnelNamePlaceholder": "Coolify Direct Ingress",
+    "tunnelKind": "Ingress Provider",
+    "tunnelUrl": "Public URL",
+    "tunnelUrlPlaceholder": "https://agent-ops.ritonhub.ir",
+    "tunnelToken": "Tunnel Auth Token (Optional)",
+    "tunnelSubmit": "Save Ingress",
+    "tunnelsListTitle": "Configured Ingress & Tunnels",
+    "tunnelsEmpty": "No ingress or tunnel configured yet.",
+    "ssoFormTitle": "Connect OIDC / SSO Provider",
+    "ssoFormDesc": "Connect Keycloak, Authentik, Google Workspace, or Okta. Client secrets are encrypted with AES-256-GCM.",
+    "ssoKind": "Protocol",
+    "ssoIssuer": "Issuer URL",
+    "ssoIssuerPlaceholder": "https://auth.ritonhub.ir/realms/master",
+    "ssoClientId": "Client ID",
+    "ssoClientSecret": "Client Secret",
+    "ssoSubmit": "Verify & Save SSO",
+    "ssoListTitle": "Connected SSO Providers",
+    "ssoEmpty": "No OIDC / SSO providers configured yet.",
+    "auditTitle": "Recent Audit Log",
+    "auditEmpty": "No governance events recorded yet.",
+    "saving": "Saving..."
   }
 }

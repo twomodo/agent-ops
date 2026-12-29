@@ -2,7 +2,7 @@
   "app": {
     "name": "AgentOps",
     "tagline": "کنترل‌پنل مستقل از وندور برای ارکستراسیون ایجنت‌های برنامه‌نویسی",
-    "phaseBadge": "فاز ۴ — کنترل‌پنل"
+    "phaseBadge": "فاز ۵ — نسخه کامل"
   },
   "nav": {
     "missionControl": "مرکز کنترل لایو",
@@ -10,6 +10,7 @@
     "agents": "نقش‌های ایجنت",
     "providers": "پروایدرها و Runtimeها",
     "monitoring": "مانیتورینگ",
+    "settings": "تنظیمات و SSO",
     "comingSoon": "به‌زودی"
   },
   "locale": {
@@ -144,5 +145,33 @@
     "listTitle": "مقصدهای متصل‌شده",
     "listEmpty": "هنوز مقصد مانیتورینگی ثبت نشده است (آداپتر Noop فعال است).",
     "statusLabel": "وضعیت"
+  },
+  "settings": {
+    "heading": "تونل‌ها، احراز هویت OIDC/SSO و Audit Log",
+    "subtitle": "تنظیم آداپترهای ورودی وب‌هوک، اتصال به Keycloak/Authentik/OIDC و مشاهده گزارش ممیزی.",
+    "tunnelFormTitle": "افزودن Ingress / Tunnel",
+    "tunnelFormDesc": "انتخاب بین دامنه مستقیم (Coolify/Dokploy/K8s)، Cloudflare Tunnel، ngrok یا Tailscale.",
+    "tunnelName": "نام ورودی",
+    "tunnelNamePlaceholder": "Coolify Direct Ingress",
+    "tunnelKind": "پرووایدر تونل",
+    "tunnelUrl": "آدرس عمومی (Public URL)",
+    "tunnelUrlPlaceholder": "https://agent-ops.ritonhub.ir",
+    "tunnelToken": "توکن احراز هویت تونل (اختیاری)",
+    "tunnelSubmit": "ذخیره ورودی",
+    "tunnelsListTitle": "ورودی‌ها و تونل‌های ثبت‌شده",
+    "tunnelsEmpty": "هنوز هیچ تونل یا ورودی مستقیمی ثبت نشده است.",
+    "ssoFormTitle": "اتصال پروایدر OIDC / SSO",
+    "ssoFormDesc": "اتصال به Keycloak، Authentik، Google Workspace یا Okta. کلیدها با AES-256-GCM رمزنگاری می‌شوند.",
+    "ssoKind": "پروتکل",
+    "ssoIssuer": "آدرس Issuer",
+    "ssoIssuerPlaceholder": "https://auth.ritonhub.ir/realms/master",
+    "ssoClientId": "Client ID",
+    "ssoClientSecret": "Client Secret",
+    "ssoSubmit": "بررسی و ذخیره SSO",
+    "ssoListTitle": "پروایدرهای SSO متصل‌شده",
+    "ssoEmpty": "هنوز هیچ پروایدر OIDC/SSO متصل نشده است.",
+    "auditTitle": "آخرین رویدادهای Audit Log",
+    "auditEmpty": "هنوز رویداد ممیزی ثبت نشده است.",
+    "saving": "در حال ذخیره..."
   }
 }
