@@ -1,6 +1,6 @@
 "use client"
 
-import { LineChart, Lock, Plus, PlugZap, Trash2 } from "lucide-react"
+import { LineChart, Lock, Pencil, Plus, PlugZap, Trash2, X } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select } from "@/components/ui/select"
 
 interface SinkItem {
   readonly id: string
@@ -22,6 +23,7 @@ export function MonitoringHub(): React.ReactElement {
   const t = useTranslations("monitoring")
   const tc = useTranslations("common")
   const [sinks, setSinks] = useState<SinkItem[]>([])
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [name, setName] = useState("")
   const [kind, setKind] = useState<"langfuse" | "otel">("langfuse")
   const [endpointUrl, setEndpointUrl] = useState("")
@@ -42,13 +44,32 @@ export function MonitoringHub(): React.ReactElement {
     void loadSinks()
   }, [loadSinks])
 
+  function resetForm() {
+    setEditingId(null)
+    setName("")
+    setKind("langfuse")
+    setEndpointUrl("")
+    setPublicKey("")
+    setSecretKey("")
+  }
+
+  function startEdit(s: SinkItem) {
+    setEditingId(s.id)
+    setName(s.name)
+    setKind(s.kind === "otel" ? "otel" : "langfuse")
+    setEndpointUrl(s.endpointUrl ?? "")
+    setPublicKey("")
+    setSecretKey("")
+    setNote(null)
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setSubmitting(true)
     setNote(null)
     try {
-      const res = await fetch("/api/v1/monitoring", {
-        method: "POST",
+      const res = await fetch(editingId ? `/api/v1/monitoring/${editingId}` : "/api/v1/monitoring", {
+        method: editingId ? "PATCH" : "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           name,
@@ -64,10 +85,7 @@ export function MonitoringHub(): React.ReactElement {
         return
       }
       setNote(`${t("statusLabel")}: ${json.healthNote ?? "saved"}`)
-      setName("")
-      setEndpointUrl("")
-      setPublicKey("")
-      setSecretKey("")
+      resetForm()
       await loadSinks()
     } finally {
       setSubmitting(false)
@@ -102,9 +120,21 @@ export function MonitoringHub(): React.ReactElement {
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Plus className="h-4 w-4 text-primary" />
-              {t("formTitle")}
+            <CardTitle className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                {editingId ? (
+                  <Pencil className="h-4 w-4 text-primary" />
+                ) : (
+                  <Plus className="h-4 w-4 text-primary" />
+                )}
+                {editingId ? `${tc("edit")}: ${name}` : t("formTitle")}
+              </span>
+              {editingId && (
+                <Button type="button" size="sm" variant="ghost" onClick={resetForm}>
+                  <X className="h-3.5 w-3.5" />
+                  {tc("cancel")}
+                </Button>
+              )}
             </CardTitle>
             <CardDescription>{t("formDesc")}</CardDescription>
           </CardHeader>
@@ -123,15 +153,16 @@ export function MonitoringHub(): React.ReactElement {
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="sinkKind">{t("kindLabel")}</Label>
-                <select
+                <Select
                   id="sinkKind"
+                  disabled={Boolean(editingId)}
                   value={kind}
-                  onChange={(e) => setKind(e.target.value as "langfuse" | "otel")}
-                  className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
-                >
-                  <option value="langfuse">Langfuse (Self-Hosted / Cloud)</option>
-                  <option value="otel">OpenTelemetry (OTLP)</option>
-                </select>
+                  onChange={(val) => setKind(val as "langfuse" | "otel")}
+                  options={[
+                    { value: "langfuse", label: "Langfuse (Self-Hosted / Cloud)" },
+                    { value: "otel", label: "OpenTelemetry (OTLP)" },
+                  ]}
+                />
               </div>
 
               <div className="flex flex-col gap-1.5">
@@ -168,7 +199,7 @@ export function MonitoringHub(): React.ReactElement {
               </div>
 
               <Button type="submit" disabled={submitting}>
-                {submitting ? t("submitting") : t("submit")}
+                {submitting ? t("submitting") : editingId ? tc("saveChanges") : t("submit")}
               </Button>
             </form>
           </CardContent>
@@ -210,6 +241,10 @@ export function MonitoringHub(): React.ReactElement {
                           <Lock className="h-2.5 w-2.5" />
                         </Badge>
                       )}
+                      <Button size="sm" variant="outline" onClick={() => startEdit(s)}>
+                        <Pencil className="h-3 w-3" />
+                        {tc("edit")}
+                      </Button>
                       <Button size="sm" variant="outline" onClick={() => void testSink(s.id)}>
                         <PlugZap className="h-3 w-3" />
                         {tc("testConnection")}

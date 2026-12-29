@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select } from "@/components/ui/select"
 
 interface TunnelRow {
   readonly id: string
@@ -167,17 +168,17 @@ export function SettingsHub(): React.ReactElement {
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="tKind">{t("tunnelKind")}</Label>
-                  <select
+                  <Select
                     id="tKind"
                     value={tKind}
-                    onChange={(e) => setTKind(e.target.value)}
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
-                  >
-                    <option value="direct">Direct URL (Coolify / Dokploy / K8s)</option>
-                    <option value="cloudflare">Cloudflare Tunnel</option>
-                    <option value="ngrok">ngrok</option>
-                    <option value="tailscale">Tailscale</option>
-                  </select>
+                    onChange={setTKind}
+                    options={[
+                      { value: "direct", label: "Direct URL (Coolify / Dokploy / K8s)" },
+                      { value: "cloudflare", label: "Cloudflare Tunnel" },
+                      { value: "ngrok", label: "ngrok" },
+                      { value: "tailscale", label: "Tailscale" },
+                    ]}
+                  />
                 </div>
               </div>
               <div className="flex flex-col gap-1.5">
@@ -262,15 +263,15 @@ export function SettingsHub(): React.ReactElement {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="sKind">{t("ssoKind")}</Label>
-                  <select
+                  <Select
                     id="sKind"
                     value={sKind}
-                    onChange={(e) => setSKind(e.target.value)}
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
-                  >
-                    <option value="oidc">OIDC (Keycloak / Authentik / Okta)</option>
-                    <option value="oauth2">OAuth 2.0</option>
-                  </select>
+                    onChange={setSKind}
+                    options={[
+                      { value: "oidc", label: "OIDC (Keycloak / Authentik / Okta)" },
+                      { value: "oauth2", label: "OAuth 2.0" },
+                    ]}
+                  />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="sClientId">{t("ssoClientId")}</Label>
