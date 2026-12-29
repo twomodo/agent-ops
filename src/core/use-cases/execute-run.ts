@@ -3,6 +3,7 @@ import { isSameModel, resolveFallbackDecision } from "../policies/dispatch-polic
 import type {
   AgentRuntimePort,
   ObservabilityPort,
+  ResolvedProvider,
   RuntimeConfig,
   TraceContext,
 } from "../ports"
@@ -15,6 +16,7 @@ export interface ExecuteRunInput {
   readonly runtimeConfig: RuntimeConfig
   readonly observability: ObservabilityPort
   readonly model: ModelRef
+  readonly provider?: ResolvedProvider
   readonly workspacePath: string
   readonly title: string
   readonly prompt: string
@@ -66,6 +68,7 @@ export async function executeAgentRun(input: ExecuteRunInput): Promise<ExecuteRu
         runtimeConfig: input.runtimeConfig,
         role: input.role,
         model: activeModel,
+        provider: input.provider,
         workspacePath: input.workspacePath,
         title: input.title,
         prompt: input.prompt,
@@ -80,6 +83,7 @@ export async function executeAgentRun(input: ExecuteRunInput): Promise<ExecuteRu
         runtimeConfig: input.runtimeConfig,
         role: input.role,
         model: activeModel,
+        provider: input.provider,
         workspacePath: input.workspacePath,
         title: input.title,
         prompt: input.prompt,

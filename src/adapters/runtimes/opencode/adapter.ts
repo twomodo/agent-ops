@@ -1,6 +1,6 @@
 import type { AgentRole, ModelRef, NormalizedAgentEvent } from "@/core/domain/types"
 import { isSameModel } from "@/core/policies/dispatch-policy"
-import type { AgentRuntimePort, HealthResult, RuntimeConfig } from "@/core/ports"
+import type { AgentRuntimePort, HealthResult, ResolvedProvider, RuntimeConfig } from "@/core/ports"
 
 interface OpenCodeModel {
   providerID: string
@@ -107,6 +107,7 @@ export class OpenCodeAdapter implements AgentRuntimePort {
     readonly runtimeConfig: RuntimeConfig
     readonly role: AgentRole
     readonly model: ModelRef
+    readonly provider?: ResolvedProvider
     readonly workspacePath: string
     readonly title: string
     readonly prompt: string
@@ -126,10 +127,21 @@ export class OpenCodeAdapter implements AgentRuntimePort {
       agent: req.role.slug,
       title: req.title,
       location: { directory: req.workspacePath },
+      systemPrompt: req.role.systemPrompt,
+      model: { providerID: req.model.providerId, modelID: req.model.modelId },
+      provider: req.provider
+        ? {
+            id: req.provider.id,
+            kind: req.provider.kind,
+            baseUrl: req.provider.baseUrl,
+            apiKey: req.provider.apiKey,
+          }
+        : undefined,
     })
 
     await this.api(req.runtimeConfig, "POST", `/session/${session.id}/prompt`, {
       text: req.prompt,
+      systemPrompt: req.role.systemPrompt,
     })
 
     return { sessionId: session.id }

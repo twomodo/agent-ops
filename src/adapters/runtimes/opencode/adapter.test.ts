@@ -51,6 +51,7 @@ test("OpenCodeAdapter refuses to start session when requested model is unavailab
 
 test("OpenCodeAdapter starts session and streams normalized assistant and idle events", async () => {
   const calls: string[] = []
+  const sessionBodies: Record<string, unknown>[] = []
   const mockFetch = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`)
@@ -60,6 +61,7 @@ test("OpenCodeAdapter starts session and streams normalized assistant and idle e
       })
     }
     if (url.endsWith("/api/session")) {
+      sessionBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>)
       return new Response(JSON.stringify({ data: { id: "sess-42" } }), { status: 200 })
     }
     if (url.endsWith("/api/session/sess-42/prompt")) {
@@ -95,12 +97,25 @@ test("OpenCodeAdapter starts session and streams normalized assistant and idle e
     runtimeConfig,
     role: coderRole,
     model: { providerId: "claude-agent", modelId: "opus" },
+    provider: {
+      id: "prov-1",
+      kind: "litellm",
+      baseUrl: "https://litellm.example.local",
+      apiKey: "sk-test",
+    },
     workspacePath: "/work/repo",
     title: "Issue #1",
     prompt: "Fix bug",
     timeoutMs: 1000,
   })
   assert.equal(started.sessionId, "sess-42")
+  assert.equal(sessionBodies[0]?.systemPrompt, "Implement issue")
+  assert.deepEqual(sessionBodies[0]?.provider, {
+    id: "prov-1",
+    kind: "litellm",
+    baseUrl: "https://litellm.example.local",
+    apiKey: "sk-test",
+  })
 
   const events = []
   for await (const ev of adapter.streamEvents(runtimeConfig, started.sessionId)) {

@@ -5,6 +5,7 @@ import type {
   NormalizedAgentEvent,
   ObservabilityKind,
   Project,
+  ProviderKind,
   RoleKind,
   RuntimeKind,
   TunnelKind,
@@ -25,6 +26,13 @@ export interface RuntimeConfig {
   readonly config?: Record<string, unknown>
 }
 
+export interface ResolvedProvider {
+  readonly id: string
+  readonly kind: ProviderKind
+  readonly baseUrl: string | null
+  readonly apiKey?: string
+}
+
 export interface AgentRuntimePort {
   readonly kind: RuntimeKind
   checkHealth(config: RuntimeConfig): Promise<HealthResult>
@@ -36,6 +44,7 @@ export interface AgentRuntimePort {
     readonly runtimeConfig: RuntimeConfig
     readonly role: AgentRole
     readonly model: ModelRef
+    readonly provider?: ResolvedProvider
     readonly workspacePath: string
     readonly title: string
     readonly prompt: string

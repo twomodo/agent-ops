@@ -14,6 +14,7 @@ import {
   agentRoles,
   observabilitySinks,
   projects,
+  providers,
   runEvents,
   runs,
   runtimes,
@@ -24,10 +25,11 @@ import type {
   AgentRole,
   ObservabilityKind,
   Project,
+  ProviderKind,
   RuntimeKind,
   VcsKind,
 } from "../core/domain/types"
-import type { QueuedJob } from "../core/ports"
+import type { QueuedJob, ResolvedProvider } from "../core/ports"
 import { planDispatchPass } from "../core/use-cases/dispatch-pass"
 import { executeAgentRun } from "../core/use-cases/execute-run"
 
@@ -167,6 +169,29 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
     const runtimeKind = rtMatch.runtime.kind as RuntimeKind
     const runtime = createRuntimeAdapter(runtimeKind)
 
+    let resolvedProvider: ResolvedProvider | undefined
+    if (plan.role.providerId) {
+      const [provRow] = await db
+        .select()
+        .from(providers)
+        .where(
+          and(
+            eq(providers.id, plan.role.providerId),
+            eq(providers.organizationId, domainProject.organizationId),
+          ),
+        )
+        .limit(1)
+      if (provRow) {
+        const provCreds = await decryptJsonCredentials(provRow.credentialsEnc)
+        resolvedProvider = {
+          id: provRow.id,
+          kind: provRow.kind as ProviderKind,
+          baseUrl: provRow.baseUrl,
+          apiKey: provCreds.apiKey ?? provCreds.token ?? provCreds.secret,
+        }
+      }
+    }
+
     const shouldPrepareWorkspace = plan.kind === "implement" && plan.role.slug !== "planner"
     const branchName = `agent/${plan.role.slug}/${plan.targetType}-${plan.targetRef}`.replace(
       /[^a-zA-Z0-9/_-]/g,
@@ -240,10 +265,17 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
       runtimeConfig: {
         id: rtMatch.runtime.id,
         kind: runtimeKind,
-        endpointUrl: rtMatch.runtime.endpointUrl,
-        credentials: rtCreds,
+        endpointUrl:
+          runtimeKind === "native" && resolvedProvider?.baseUrl
+            ? resolvedProvider.baseUrl
+            : rtMatch.runtime.endpointUrl,
+        credentials:
+          runtimeKind === "native" && resolvedProvider?.apiKey
+            ? { ...rtCreds, apiKey: resolvedProvider.apiKey }
+            : rtCreds,
       },
       observability,
+      provider: resolvedProvider,
       model:
         runtimeKind === "opencode" && plan.role.modelId.includes("/")
           ? {
