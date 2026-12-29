@@ -69,7 +69,13 @@
     "triggering": "Queueing...",
     "triggeredSuccess": "Dispatch pass queued (Job ID: {jobId})",
     "branchMeta": "Branch",
-    "concurrencyMeta": "Max Jobs"
+    "concurrencyMeta": "Max Jobs",
+    "dryRunPreview": "Dry-Run Preview",
+    "previewTitle": "Dispatch Queue Preview (Dry-Run)",
+    "previewCounts": "{issues} open issues • {prs} open MRs/PRs",
+    "previewRunnable": "Runnable Next",
+    "previewNoneRunnable": "No runnable items right now.",
+    "previewBlocked": "Blocked / Waiting"
   },
   "providersHub": {
     "heading": "Providers & Agent Runtimes",
