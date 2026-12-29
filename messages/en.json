@@ -173,5 +173,13 @@
     "auditTitle": "Recent Audit Log",
     "auditEmpty": "No governance events recorded yet.",
     "saving": "Saving..."
+  },
+  "auth": {
+    "subtitle": "Sign in to AgentOps Control Plane with your organization's identity provider.",
+    "signInSso": "Sign in with SSO (Keycloak / OIDC)",
+    "signInShort": "Sign in",
+    "signOut": "Sign out",
+    "oidcPkceBadge": "OIDC + PKCE Secured",
+    "errorPrefix": "Sign-in error"
   }
 }

@@ -33,6 +33,10 @@ services:
       APP_URL: ${APP_URL:-http://localhost:3000}
       DATABASE_URL: ${DATABASE_URL:-postgresql://agentops:agentops@postgres:5432/agentops}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-dev-change-me-32-byte-secret-key}
+      AUTH_REQUIRED: ${AUTH_REQUIRED:-false}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
     ports:
       - "${WEB_PORT:-3000}:3000"
 

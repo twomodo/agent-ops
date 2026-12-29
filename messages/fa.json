@@ -173,5 +173,13 @@
     "auditTitle": "آخرین رویدادهای Audit Log",
     "auditEmpty": "هنوز رویداد ممیزی ثبت نشده است.",
     "saving": "در حال ذخیره..."
+  },
+  "auth": {
+    "subtitle": "با حساب سازمانی (Keycloak / OIDC) وارد کنترل‌پنل AgentOps شوید.",
+    "signInSso": "ورود با SSO (Keycloak / OIDC)",
+    "signInShort": "ورود",
+    "signOut": "خروج",
+    "oidcPkceBadge": "ایمن‌شده با OIDC + PKCE",
+    "errorPrefix": "خطای ورود"
   }
 }
