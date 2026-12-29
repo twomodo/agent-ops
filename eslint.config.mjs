@@ -12,7 +12,6 @@ export default tseslint.config(
       "work/**",
       "logs/**",
       "history/**",
-      "dispatcher/**",
       "scripts/**",
     ],
   },
