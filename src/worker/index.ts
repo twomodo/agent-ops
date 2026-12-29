@@ -244,7 +244,13 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
         credentials: rtCreds,
       },
       observability,
-      model: { providerId: runtimeKind, modelId: plan.role.modelId },
+      model:
+        runtimeKind === "opencode" && plan.role.modelId.includes("/")
+          ? {
+              providerId: plan.role.modelId.slice(0, plan.role.modelId.indexOf("/")),
+              modelId: plan.role.modelId.slice(plan.role.modelId.indexOf("/") + 1),
+            }
+          : { providerId: runtimeKind, modelId: plan.role.modelId },
       workspacePath: createdRun.workspacePath ?? WORK_DIR,
       title: plan.title,
       prompt: plan.prompt,

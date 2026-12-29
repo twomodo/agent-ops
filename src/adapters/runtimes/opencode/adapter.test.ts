@@ -74,8 +74,13 @@ test("OpenCodeAdapter starts session and streams normalized assistant and idle e
               id: "m1",
               type: "assistant",
               model: { providerID: "claude-agent", id: "opus" },
+              usage: { inputTokens: 120, outputTokens: 45 },
               time: { created: 150 },
-              content: [{ type: "text", text: "Done implementing." }],
+              content: [
+                { type: "tool_use", name: "edit_file", text: "Updated src/app.ts" },
+                { type: "tool_result", name: "edit_file", output: "ok" },
+                { type: "text", text: "Done implementing." },
+              ],
             },
           ],
         }),
@@ -102,9 +107,10 @@ test("OpenCodeAdapter starts session and streams normalized assistant and idle e
     events.push(ev)
   }
 
-  assert.equal(events[0]?.type, "status")
-  assert.equal(events[1]?.type, "message")
-  assert.equal(events[2]?.type, "status")
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["status", "tool_call", "tool_result", "message", "usage", "status"],
+  )
   assert.ok(calls.includes("POST /api/session"))
   assert.ok(calls.includes("POST /api/session/sess-42/prompt"))
 })
