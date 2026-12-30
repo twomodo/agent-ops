@@ -68,3 +68,54 @@ test("NativeAgentAdapter executes via OpenAI-compatible gateway and emits usage 
   assert.equal(events.some((e) => e.type === "usage"), true)
   assert.equal(events[events.length - 1]?.type, "status")
 })
+
+test("NativeAgentAdapter uses role AI Provider when runtime has no endpoint or credentials", async () => {
+  let capturedUrl = ""
+  let capturedAuth = ""
+  const mockFetch = (async (input: string | URL, init?: RequestInit) => {
+    capturedUrl = String(input)
+    capturedAuth = new Headers(init?.headers).get("authorization") ?? ""
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: "Plan ready." } }],
+        usage: { prompt_tokens: 40, completion_tokens: 10 },
+      }),
+      { status: 200 },
+    )
+  }) as typeof fetch
+
+  const bareRuntime: RuntimeConfig = {
+    id: "rt-native-bare",
+    kind: "native",
+    endpointUrl: null,
+  }
+
+  const adapter = new NativeAgentAdapter(mockFetch)
+  const health = await adapter.checkHealth(bareRuntime)
+  assert.equal(health.ok, true)
+  assert.deepEqual(await adapter.listModels(bareRuntime), [])
+
+  const started = await adapter.startSession({
+    runtimeConfig: bareRuntime,
+    role,
+    model: { providerId: "litellm", modelId: "gpt-4o" },
+    provider: {
+      id: "prov-1",
+      kind: "litellm",
+      baseUrl: "https://litellm.example.com/v1/",
+      apiKey: "sk-provider-secret",
+    },
+    workspacePath: "/work/repo",
+    title: "Issue #1",
+    prompt: "Plan the work",
+    timeoutMs: 1000,
+  })
+
+  assert.equal(capturedUrl, "https://litellm.example.com/v1/chat/completions")
+  assert.equal(capturedAuth, "Bearer sk-provider-secret")
+  const events = []
+  for await (const ev of adapter.streamEvents(bareRuntime, started.sessionId)) {
+    events.push(ev)
+  }
+  assert.equal(events.some((e) => e.type === "message" && e.text === "Plan ready."), true)
+})

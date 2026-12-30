@@ -306,9 +306,15 @@ export function ProvidersRuntimesHub(): React.ReactElement {
                   <Select
                     id="rKind"
                     value={rKind}
-                    onChange={setRKind}
+                    onChange={(next) => {
+                      setRKind(next)
+                      if (next === "native") {
+                        setRUrl("")
+                        setRSecret("")
+                      }
+                    }}
                     options={[
-                      { value: "native", label: "Native AgentOps (LiteLLM / OpenRouter)" },
+                      { value: "native", label: "Native AgentOps (uses Role AI Provider)" },
                       { value: "opencode", label: "OpenCode" },
                       { value: "openhands", label: "OpenHands" },
                       { value: "claude-cli", label: "Claude Code CLI" },
@@ -330,24 +336,32 @@ export function ProvidersRuntimesHub(): React.ReactElement {
                   />
                 </div>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="rUrl">{t("runtimeEndpoint")}</Label>
-                <Input
-                  id="rUrl"
-                  placeholder={t("runtimeEndpointPlaceholder")}
-                  value={rUrl}
-                  onChange={(e) => setRUrl(e.target.value)}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="rSecret">{t("runtimeSecret")}</Label>
-                <Input
-                  id="rSecret"
-                  type="password"
-                  value={rSecret}
-                  onChange={(e) => setRSecret(e.target.value)}
-                />
-              </div>
+              {rKind === "native" ? (
+                <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                  {t("nativeRuntimeHint")}
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="rUrl">{t("runtimeEndpoint")}</Label>
+                    <Input
+                      id="rUrl"
+                      placeholder={t("runtimeEndpointPlaceholder")}
+                      value={rUrl}
+                      onChange={(e) => setRUrl(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="rSecret">{t("runtimeSecret")}</Label>
+                    <Input
+                      id="rSecret"
+                      type="password"
+                      value={rSecret}
+                      onChange={(e) => setRSecret(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
               <Button type="submit" disabled={rSaving}>
                 <Cpu className="h-4 w-4" />
                 {rSaving ? t("saving") : t("runtimeSubmit")}

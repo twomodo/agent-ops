@@ -75,20 +75,27 @@ export async function DELETE(
   const org = await ensureDefaultOrganization()
   const db = getDb()
 
-  const [deleted] = await db
-    .delete(agentRoles)
-    .where(and(eq(agentRoles.id, id), eq(agentRoles.organizationId, org.id)))
-    .returning({ id: agentRoles.id, slug: agentRoles.slug })
+  try {
+    const [deleted] = await db
+      .delete(agentRoles)
+      .where(and(eq(agentRoles.id, id), eq(agentRoles.organizationId, org.id)))
+      .returning({ id: agentRoles.id, slug: agentRoles.slug })
 
-  if (!deleted) return NextResponse.json({ error: "Role not found" }, { status: 404 })
+    if (!deleted) return NextResponse.json({ error: "Role not found" }, { status: 404 })
 
-  await db.insert(auditLogs).values({
-    organizationId: org.id,
-    action: "role.deleted",
-    targetType: "agent_role",
-    targetId: id,
-    metadataJson: { slug: deleted.slug },
-  })
+    await db.insert(auditLogs).values({
+      organizationId: org.id,
+      action: "role.deleted",
+      targetType: "agent_role",
+      targetId: id,
+      metadataJson: { slug: deleted.slug },
+    })
 
-  return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true })
+  } catch {
+    return NextResponse.json(
+      { error: "Cannot delete role while historical runs still reference it. Disable the role instead." },
+      { status: 409 },
+    )
+  }
 }
