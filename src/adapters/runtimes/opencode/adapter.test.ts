@@ -61,7 +61,7 @@ test("OpenCodeAdapter starts session with provider/system injection and streams 
     if (parsed.pathname === "/global/health") {
       return new Response(JSON.stringify({ healthy: true, version: "1.19.6" }), { status: 200 })
     }
-    if (parsed.pathname.startsWith("/auth/") || parsed.pathname === "/config") {
+    if (parsed.pathname.startsWith("/auth/") || parsed.pathname === "/global/config") {
       return new Response("true", { status: 200 })
     }
     if (parsed.pathname === "/config/providers") {
@@ -129,7 +129,7 @@ test("OpenCodeAdapter starts session with provider/system injection and streams 
   assert.equal(started.sessionId, "ses_42")
   assert.equal(promptBodies[0]?.system, "Implement issue")
   assert.ok(calls.includes("PUT /auth/claude-agent"))
-  assert.ok(calls.includes("PATCH /config"))
+  assert.ok(calls.includes("PATCH /global/config"))
 
   const events = []
   for await (const ev of adapter.streamEvents(runtimeConfig, started.sessionId)) {
