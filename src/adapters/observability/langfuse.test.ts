@@ -36,6 +36,75 @@ test("toOtelTraceId converts UUID runId to 32-hex OTel traceId", () => {
   assert.match(hashed, /^[0-9a-f]{32}$/)
 })
 
+test("LangfuseAdapter resolves and caches the project ID for v4 trace links", async () => {
+  const projectRequests: Array<{ url: string; method?: string; authorization: string | null }> = []
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/public/projects")) {
+      projectRequests.push({
+        url,
+        method: init?.method,
+        authorization: new Headers(init?.headers).get("authorization"),
+      })
+      return Response.json({ data: [{ id: "project-1" }] })
+    }
+    assert.equal(url, "https://langfuse.example.com/api/public/otel/v1/traces")
+    return Response.json({})
+  }
+  const adapter = new LangfuseAdapter({ ...cfg, endpointUrl: `${cfg.endpointUrl}/` }, mockFetch)
+
+  const first = await adapter.startRunTrace(traceCtx)
+  const second = await adapter.startRunTrace({
+    ...traceCtx,
+    runId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  })
+
+  assert.equal(
+    first.externalUrl,
+    "https://langfuse.example.com/project/project-1/traces/c58715ee89034adcaec2cb96fe467d84",
+  )
+  assert.equal(
+    second.externalUrl,
+    "https://langfuse.example.com/project/project-1/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  )
+  assert.deepEqual(projectRequests, [
+    {
+      url: "https://langfuse.example.com/api/public/projects",
+      method: "GET",
+      authorization: `Basic ${Buffer.from("pk-lf-test:sk-lf-test").toString("base64")}`,
+    },
+  ])
+})
+
+test("LangfuseAdapter falls back to the legacy trace link when project discovery fails", async (t) => {
+  const responses = {
+    "endpoint unavailable": () => new Response(null, { status: 404 }),
+    "network error": () => {
+      throw new Error("connection refused")
+    },
+    "no projects": () => Response.json({ data: [] }),
+  }
+
+  for (const [name, respond] of Object.entries(responses)) {
+    await t.test(name, async () => {
+      const mockFetch: typeof fetch = async (input) => {
+        const url = String(input)
+        if (url.endsWith("/api/public/projects")) return respond()
+        assert.equal(url, "https://langfuse.example.com/api/public/otel/v1/traces")
+        return Response.json({})
+      }
+      const adapter = new LangfuseAdapter(cfg, mockFetch)
+
+      const started = await adapter.startRunTrace(traceCtx)
+
+      assert.equal(
+        started.externalUrl,
+        "https://langfuse.example.com/trace/c58715ee89034adcaec2cb96fe467d84",
+      )
+    })
+  }
+})
+
 test("LangfuseAdapter exports OTLP traces and scores for Langfuse v4 with redaction", async () => {
   const otelBodies: unknown[] = []
   const scoreBodies: unknown[] = []
@@ -59,11 +128,7 @@ test("LangfuseAdapter exports OTLP traces and scores for Langfuse v4 with redact
   const health = await adapter.checkHealth()
   assert.equal(health.ok, true)
 
-  const started = await adapter.startRunTrace(traceCtx, { apiKey: "should-not-leak" })
-  assert.equal(
-    started.externalUrl,
-    "https://langfuse.example.com/trace/c58715ee89034adcaec2cb96fe467d84",
-  )
+  await adapter.startRunTrace(traceCtx, { apiKey: "should-not-leak" })
 
   await adapter.recordEvent(traceCtx, {
     type: "message",

@@ -101,6 +101,7 @@ interface TraceState {
 export class LangfuseAdapter implements ObservabilityPort {
   readonly kind = "langfuse" as const
   private readonly traces = new Map<string, TraceState>()
+  private projectId?: string
 
   constructor(
     private readonly config: ObservabilityConfig,
@@ -120,6 +121,29 @@ export class LangfuseAdapter implements ObservabilityPort {
       throw new Error("Langfuse requires publicKey and secretKey credentials")
     }
     return "Basic " + Buffer.from(`${publicKey}:${secretKey}`).toString("base64")
+  }
+
+  private async resolveProjectId(baseUrl: string): Promise<string | undefined> {
+    if (this.projectId) return this.projectId
+
+    try {
+      const res = await this.fetchFn(`${baseUrl}/api/public/projects`, {
+        method: "GET",
+        headers: { authorization: this.authHeader(this.config) },
+        signal: AbortSignal.timeout(5_000),
+      })
+      if (!res.ok) return undefined
+
+      const projects = (await res.json()) as { data?: Array<{ id?: unknown }> }
+      const id = projects?.data?.[0]?.id
+      if (typeof id === "string" && id) {
+        this.projectId = id
+        return id
+      }
+    } catch {
+      // Project discovery is best-effort; retain the legacy trace link on failure.
+    }
+    return undefined
   }
 
   private async postOtelSpans(spans: ReadonlyArray<Record<string, unknown>>): Promise<void> {
@@ -220,7 +244,13 @@ export class LangfuseAdapter implements ObservabilityPort {
       },
     ])
 
-    return { externalUrl: `${this.baseUrl(this.config)}/trace/${otelTraceId}` }
+    const baseUrl = this.baseUrl(this.config)
+    const projectId = await this.resolveProjectId(baseUrl)
+    return {
+      externalUrl: projectId
+        ? `${baseUrl}/project/${projectId}/traces/${otelTraceId}`
+        : `${baseUrl}/trace/${otelTraceId}`,
+    }
   }
 
   async recordEvent(ctx: TraceContext, event: NormalizedAgentEvent): Promise<void> {
