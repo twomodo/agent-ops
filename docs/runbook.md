@@ -38,6 +38,7 @@ Roll out autonomous capabilities incrementally so every stage is verified before
 AgentOps uses a single OCI image (`Dockerfile`) controlled by `AGENTOPS_ROLE`:
 - **`agent-ops` (`AGENTOPS_ROLE=web`, `AUTO_MIGRATE=true`):** Serves Next.js UI/API on `:3000` with HTTP healthcheck `/api/health`.
 - **`agent-ops-worker` (`AGENTOPS_ROLE=worker`, `AUTO_MIGRATE=false`):** Claims jobs from PostgreSQL (`SKIP LOCKED`) and mounts persistent `/work`.
+- **Optional Runtime Containers (`runners/<runtime>/Dockerfile`):** Each coding runtime (e.g., `runners/opencode/Dockerfile`) runs as its own isolated container sharing `/work` with `agent-ops-worker`.
 
 **Rule:** Always deploy `agent-ops` and `agent-ops-worker` from the same `main` commit so schema and worker logic never drift.
 

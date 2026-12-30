@@ -62,7 +62,7 @@ services:
     profiles: [ "opencode" ]
     build:
       context: .
-      dockerfile: runner/Dockerfile
+      dockerfile: runners/opencode/Dockerfile
     restart: unless-stopped
     init: true
     shm_size: 1gb

@@ -11,7 +11,7 @@ RUN apt-get update \
 RUN npm install -g opencode-ai \
  && rm -rf /root/.npm
 
-COPY runner/start.sh /usr/local/bin/start-runner
+COPY runners/opencode/start.sh /usr/local/bin/start-runner
 RUN chmod +x /usr/local/bin/start-runner \
  && mkdir -p /work /workspace /home/node/.config/opencode \
  && chown -R node:node /work /workspace /home/node

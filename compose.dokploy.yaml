@@ -25,7 +25,7 @@ services:
   runner:
     build:
       context: .
-      dockerfile: runner/Dockerfile
+      dockerfile: runners/opencode/Dockerfile
     restart: unless-stopped
     network_mode: service:tailscale
     depends_on: [tailscale]
