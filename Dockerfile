@@ -26,7 +26,6 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV HOME=/tmp
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git && rm -rf /var/lib/apt/lists/*
-RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/node_modules ./node_modules
@@ -39,8 +38,7 @@ COPY --from=builder /app/drizzle.config.ts ./drizzle.config.ts
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/scripts/start-web.sh ./scripts/start-web.sh
 
-RUN chmod +x ./scripts/start-web.sh && mkdir -p /work && chown -R nextjs:nodejs /work
-USER nextjs
+RUN chmod +x ./scripts/start-web.sh && mkdir -p /work && chown -R node:node /work /app
 
 EXPOSE 3000
 ENV PORT=3000
