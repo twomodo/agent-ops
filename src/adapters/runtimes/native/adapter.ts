@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import type { AgentRole, ModelRef, NormalizedAgentEvent } from "@/core/domain/types"
-import type { AgentRuntimePort, HealthResult, RuntimeConfig } from "@/core/ports"
+import type { AgentRuntimePort, HealthResult, ResolvedProvider, RuntimeConfig } from "@/core/ports"
 
 type FetchFn = typeof fetch
 
@@ -8,9 +8,16 @@ interface NativeSessionState {
   readonly events: NormalizedAgentEvent[]
 }
 
+function normalizeGatewayBase(url: string | null | undefined): string | null {
+  const trimmed = url?.trim().replace(/\/+$/, "")
+  if (!trimmed) return null
+  return trimmed.endsWith("/v1") ? trimmed.slice(0, -3) : trimmed
+}
+
 /**
- * Vendor-neutral built-in runtime that talks directly to any OpenAI-compatible AI Gateway
- * (LiteLLM, OpenRouter, Ollama, vLLM, etc.) without requiring an external agent daemon.
+ * Vendor-neutral built-in runtime that executes directly against any OpenAI-compatible
+ * AI Provider (LiteLLM, OpenRouter, Ollama, OpenAI, etc.) attached to the Agent Role,
+ * without requiring an external agent daemon or duplicating gateway credentials.
  */
 export class NativeAgentAdapter implements AgentRuntimePort {
   readonly kind = "native" as const
@@ -18,21 +25,35 @@ export class NativeAgentAdapter implements AgentRuntimePort {
 
   constructor(private readonly fetchFn: FetchFn = fetch) {}
 
-  private endpoint(config: RuntimeConfig): string {
-    const base = config.endpointUrl?.replace(/\/+$/, "")
-    if (!base) throw new Error("Native runtime requires an OpenAI-compatible gateway endpointUrl")
-    return base
-  }
-
-  private headers(config: RuntimeConfig): Record<string, string> {
-    const key = config.credentials?.password ?? config.credentials?.apiKey ?? ""
+  private resolveGateway(
+    config: RuntimeConfig,
+    provider?: ResolvedProvider,
+  ): { readonly baseUrl: string; readonly headers: Record<string, string> } {
+    const baseUrl = normalizeGatewayBase(provider?.baseUrl) ?? normalizeGatewayBase(config.endpointUrl)
+    if (!baseUrl) {
+      throw new Error(
+        "Native runtime requires an AI Provider (configure one on the Agent Role) or a gateway endpointUrl",
+      )
+    }
+    const apiKey =
+      provider?.apiKey ?? config.credentials?.apiKey ?? config.credentials?.password ?? ""
     return {
-      "content-type": "application/json",
-      ...(key ? { authorization: `Bearer ${key}` } : {}),
+      baseUrl,
+      headers: {
+        "content-type": "application/json",
+        ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+      },
     }
   }
 
   async checkHealth(config: RuntimeConfig): Promise<HealthResult> {
+    const explicitEndpoint = normalizeGatewayBase(config.endpointUrl)
+    if (!explicitEndpoint) {
+      return {
+        ok: true,
+        details: "Built-in Native runtime ready (uses each role's configured AI Provider)",
+      }
+    }
     try {
       const models = await this.listModels(config)
       return { ok: true, details: `${models.length} gateway models reachable` }
@@ -47,9 +68,10 @@ export class NativeAgentAdapter implements AgentRuntimePort {
   async listModels(
     config: RuntimeConfig,
   ): Promise<ReadonlyArray<{ readonly providerId: string; readonly modelId: string; readonly available: boolean }>> {
-    const res = await this.fetchFn(`${this.endpoint(config)}/v1/models`, {
-      headers: this.headers(config),
-    })
+    const explicitEndpoint = normalizeGatewayBase(config.endpointUrl)
+    if (!explicitEndpoint) return []
+    const { baseUrl, headers } = this.resolveGateway(config)
+    const res = await this.fetchFn(`${baseUrl}/v1/models`, { headers })
     if (!res.ok) throw new Error(`Gateway /v1/models failed: ${res.status}`)
     const body = (await res.json()) as { data?: Array<{ id: string }> }
     return (body.data ?? []).map((m) => ({
@@ -63,15 +85,17 @@ export class NativeAgentAdapter implements AgentRuntimePort {
     readonly runtimeConfig: RuntimeConfig
     readonly role: AgentRole
     readonly model: ModelRef
+    readonly provider?: ResolvedProvider
     readonly workspacePath: string
     readonly title: string
     readonly prompt: string
     readonly timeoutMs: number
   }): Promise<{ readonly sessionId: string }> {
     const sessionId = randomUUID()
-    const res = await this.fetchFn(`${this.endpoint(req.runtimeConfig)}/v1/chat/completions`, {
+    const { baseUrl, headers } = this.resolveGateway(req.runtimeConfig, req.provider)
+    const res = await this.fetchFn(`${baseUrl}/v1/chat/completions`, {
       method: "POST",
-      headers: this.headers(req.runtimeConfig),
+      headers,
       body: JSON.stringify({
         model: req.model.modelId,
         messages: [

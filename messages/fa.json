@@ -100,6 +100,7 @@
     "runtimeEndpointPlaceholder": "http://opencode-runner:4096",
     "runtimeWorkspaceMode": "حالت Workspace",
     "runtimeSecret": "رمز عبور / توکن احراز هویت",
+    "nativeRuntimeHint": "رانتایم داخلی Native به‌صورت خودکار از AI Provider (مثل LiteLLM یا OpenRouter) انتخاب‌شده روی هر نقش ایجنت استفاده می‌کند و نیازی به وارد کردن مجدد Endpoint یا API Key ندارد.",
     "runtimeSubmit": "ذخیره Runtime",
     "runtimesListTitle": "Runtimeهای ثبت‌شده",
     "runtimesEmpty": "هنوز Runtimeای ثبت نشده است. قبل از ساخت نقش ایجنت یک Runtime بسازید.",

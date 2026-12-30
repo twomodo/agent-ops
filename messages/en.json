@@ -100,6 +100,7 @@
     "runtimeEndpointPlaceholder": "http://opencode-runner:4096",
     "runtimeWorkspaceMode": "Workspace Mode",
     "runtimeSecret": "Password / Auth Token",
+    "nativeRuntimeHint": "Built-in Native runtime automatically uses whichever AI Provider (e.g., LiteLLM, OpenRouter) is assigned to each Agent Role — no separate endpoint or API key needed.",
     "runtimeSubmit": "Save Runtime",
     "runtimesListTitle": "Configured Runtimes",
     "runtimesEmpty": "No runtimes registered yet. Add one before creating agent roles.",

@@ -176,16 +176,28 @@ export function RolesStudio(): React.ReactElement {
   }
 
   async function toggleRole(role: RoleRow) {
-    await fetch(`/api/v1/roles/${role.id}`, {
+    setError(null)
+    const res = await fetch(`/api/v1/roles/${role.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ enabled: !role.enabled }),
     })
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { error?: string }
+      setError(json.error ?? "Failed to update role")
+      return
+    }
     await loadAll()
   }
 
   async function deleteRole(id: string) {
-    await fetch(`/api/v1/roles/${id}`, { method: "DELETE" })
+    setError(null)
+    const res = await fetch(`/api/v1/roles/${id}`, { method: "DELETE" })
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { error?: string }
+      setError(json.error ?? "Failed to delete role")
+      return
+    }
     if (editingId === id) resetForm()
     await loadAll()
   }
