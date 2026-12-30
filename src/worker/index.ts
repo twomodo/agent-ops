@@ -289,8 +289,9 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
       },
       observability,
       provider: resolvedProvider,
-      model:
-        runtimeKind === "opencode" && plan.role.modelId.includes("/")
+      model: resolvedProvider
+        ? { providerId: resolvedProvider.kind, modelId: plan.role.modelId }
+        : runtimeKind === "opencode" && plan.role.modelId.includes("/")
           ? {
               providerId: plan.role.modelId.slice(0, plan.role.modelId.indexOf("/")),
               modelId: plan.role.modelId.slice(plan.role.modelId.indexOf("/") + 1),

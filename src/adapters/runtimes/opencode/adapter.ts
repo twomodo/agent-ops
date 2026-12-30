@@ -161,16 +161,30 @@ export class OpenCodeAdapter implements AgentRuntimePort {
       }).catch(() => {})
     }
     if (req.provider?.baseUrl) {
-      await this.api(req.runtimeConfig, "PATCH", "/config", {
+      const isAnthropic =
+        req.provider.kind === "anthropic_api" || req.provider.kind === "claude_sub"
+      const trimmedBase = req.provider.baseUrl.trim().replace(/\/+$/, "")
+      const baseURL = isAnthropic
+        ? trimmedBase
+        : trimmedBase.endsWith("/v1")
+          ? trimmedBase
+          : `${trimmedBase}/v1`
+
+      await this.api(req.runtimeConfig, "PATCH", "/global/config", {
         provider: {
           [req.model.providerId]: {
+            npm: isAnthropic ? "@ai-sdk/anthropic" : "@ai-sdk/openai-compatible",
+            name: req.model.providerId,
             options: {
-              baseURL: req.provider.baseUrl,
+              baseURL,
               ...(req.provider.apiKey ? { apiKey: req.provider.apiKey } : {}),
+            },
+            models: {
+              [req.model.modelId]: { name: req.model.modelId },
             },
           },
         },
-      }).catch(() => {})
+      })
     }
 
     const offered = await this.listModels(req.runtimeConfig)
