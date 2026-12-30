@@ -141,3 +141,64 @@ test("OpenCodeAdapter starts session with provider/system injection and streams 
     ["status", "tool_call", "tool_result", "message", "usage", "status"],
   )
 })
+
+test("OpenCodeAdapter passes ?directory= on polling and waits through initial startup race", async () => {
+  const statusQueries: string[] = []
+  let pollCount = 0
+  const mockFetch = (async (input: string | URL) => {
+    const parsed = new URL(String(input))
+    if (parsed.pathname === "/config/providers") {
+      return new Response(
+        JSON.stringify({ providers: [{ id: "litellm", models: { "gpt-4o": { id: "gpt-4o" } } }] }),
+        { status: 200 },
+      )
+    }
+    if (parsed.pathname === "/session") {
+      return new Response(JSON.stringify({ id: "ses_dir" }), { status: 200 })
+    }
+    if (parsed.pathname === "/session/ses_dir/prompt_async") {
+      return new Response(null, { status: 204 })
+    }
+    if (parsed.pathname === "/session/status") {
+      statusQueries.push(parsed.search)
+      pollCount += 1
+      // Poll 1: empty (startup race before busy), Poll 2: busy, Poll 3: idle
+      if (pollCount === 1) return new Response(JSON.stringify({}), { status: 200 })
+      if (pollCount === 2) return new Response(JSON.stringify({ ses_dir: { type: "busy" } }), { status: 200 })
+      return new Response(JSON.stringify({ ses_dir: { type: "idle" } }), { status: 200 })
+    }
+    if (parsed.pathname === "/session/ses_dir/message") {
+      if (pollCount < 2) return new Response(JSON.stringify([]), { status: 200 })
+      return new Response(
+        JSON.stringify([
+          {
+            info: { id: "m1", role: "assistant", time: { created: 100, completed: 200 } },
+            parts: [{ id: "p1", type: "text", text: "Finished edits." }],
+          },
+        ]),
+        { status: 200 },
+      )
+    }
+    return new Response("ok", { status: 200 })
+  }) as typeof fetch
+
+  const adapter = new OpenCodeAdapter(mockFetch, 1)
+  const started = await adapter.startSession({
+    runtimeConfig,
+    role: coderRole,
+    model: { providerId: "litellm", modelId: "gpt-4o" },
+    workspacePath: "/work/agent-ops/issue-22",
+    title: "Issue #22",
+    prompt: "Fix link",
+    timeoutMs: 1000,
+  })
+
+  const events = []
+  for await (const ev of adapter.streamEvents(runtimeConfig, started.sessionId)) {
+    events.push(ev)
+  }
+
+  assert.equal(statusQueries.length, 3)
+  assert.ok(statusQueries.every((q) => q === "?directory=%2Fwork%2Fagent-ops%2Fissue-22"))
+  assert.equal(events.some((e) => e.type === "message" && e.text === "Finished edits."), true)
+})

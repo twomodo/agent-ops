@@ -47,11 +47,17 @@ type FetchFn = typeof fetch
 
 export class OpenCodeAdapter implements AgentRuntimePort {
   readonly kind = "opencode" as const
+  private readonly sessionDirectories = new Map<string, string>()
 
   constructor(
     private readonly fetchFn: FetchFn = fetch,
     private readonly pollIntervalMs = 3_000,
   ) {}
+
+  private dirQuery(sessionId: string): string {
+    const dir = this.sessionDirectories.get(sessionId)
+    return dir ? `?directory=${encodeURIComponent(dir)}` : ""
+  }
 
   private authHeader(config: RuntimeConfig): string {
     const password =
@@ -205,6 +211,7 @@ export class OpenCodeAdapter implements AgentRuntimePort {
       title: req.title,
       model: { providerID: req.model.providerId, id: req.model.modelId },
     })
+    this.sessionDirectories.set(session.id, req.workspacePath)
 
     await this.api(
       req.runtimeConfig,
@@ -225,106 +232,124 @@ export class OpenCodeAdapter implements AgentRuntimePort {
     sessionId: string,
   ): AsyncIterable<NormalizedAgentEvent> {
     const seen = new Set<string>()
+    const dq = this.dirQuery(sessionId)
     let failures = 0
+    let sawBusy = false
+    let sawCompletedAssistant = false
+    let idlePollsBeforeActivity = 0
 
     yield { type: "status", status: "running", at: new Date().toISOString() }
 
-    for (;;) {
-      let messages: OpenCodeMessageRecord[]
-      let statuses: Record<string, OpenCodeSessionStatus>
-      try {
-        ;[messages, statuses] = await Promise.all([
-          this.api<OpenCodeMessageRecord[]>(
-            runtimeConfig,
-            "GET",
-            `/session/${encodeURIComponent(sessionId)}/message`,
-          ),
-          this.api<Record<string, OpenCodeSessionStatus>>(runtimeConfig, "GET", "/session/status"),
-        ])
-        failures = 0
-      } catch (error) {
-        if (++failures >= 5) {
-          yield {
-            type: "error",
-            message: error instanceof Error ? error.message : "OpenCode polling failed",
-            recoverable: false,
-            at: new Date().toISOString(),
+    try {
+      for (;;) {
+        let messages: OpenCodeMessageRecord[]
+        let statuses: Record<string, OpenCodeSessionStatus>
+        try {
+          ;[messages, statuses] = await Promise.all([
+            this.api<OpenCodeMessageRecord[]>(
+              runtimeConfig,
+              "GET",
+              `/session/${encodeURIComponent(sessionId)}/message${dq}`,
+            ),
+            this.api<Record<string, OpenCodeSessionStatus>>(
+              runtimeConfig,
+              "GET",
+              `/session/status${dq}`,
+            ),
+          ])
+          failures = 0
+        } catch (error) {
+          if (++failures >= 5) {
+            yield {
+              type: "error",
+              message: error instanceof Error ? error.message : "OpenCode polling failed",
+              recoverable: false,
+              at: new Date().toISOString(),
+            }
+            return
           }
-          return
+          await new Promise((r) => setTimeout(r, this.pollIntervalMs))
+          continue
         }
-        await new Promise((r) => setTimeout(r, this.pollIntervalMs))
-        continue
-      }
 
-      for (const msg of messages ?? []) {
-        if (msg.info.role !== "assistant") continue
-        const at = msg.info.time?.created
-          ? new Date(msg.info.time.created).toISOString()
-          : new Date().toISOString()
+        for (const msg of messages ?? []) {
+          if (msg.info.role !== "assistant") continue
+          if (msg.info.time?.completed) sawCompletedAssistant = true
+          const at = msg.info.time?.created
+            ? new Date(msg.info.time.created).toISOString()
+            : new Date().toISOString()
 
-        for (const part of msg.parts ?? []) {
-          const partKey = `${msg.info.id}:${part.id ?? part.type}:${part.state?.status ?? ""}`
-          if (seen.has(partKey)) continue
+          for (const part of msg.parts ?? []) {
+            const partKey = `${msg.info.id}:${part.id ?? part.type}:${part.state?.status ?? ""}`
+            if (seen.has(partKey)) continue
 
-          if (part.type === "tool" && part.tool) {
-            seen.add(partKey)
-            if (part.state?.status === "completed" || part.state?.status === "error") {
-              yield {
-                type: "tool_result",
-                tool: part.tool,
-                ok: part.state.status === "completed",
-                summary: part.state.error ?? part.state.output ?? part.state.status,
-                at,
+            if (part.type === "tool" && part.tool) {
+              seen.add(partKey)
+              if (part.state?.status === "completed" || part.state?.status === "error") {
+                yield {
+                  type: "tool_result",
+                  tool: part.tool,
+                  ok: part.state.status === "completed",
+                  summary: part.state.error ?? part.state.output ?? part.state.status,
+                  at,
+                }
+              } else {
+                yield {
+                  type: "tool_call",
+                  tool: part.tool,
+                  summary: `Invoked ${part.tool}`,
+                  input: part.state?.input,
+                  at,
+                }
               }
-            } else {
+            } else if (part.type === "text" && part.text && msg.info.time?.completed) {
+              seen.add(partKey)
               yield {
-                type: "tool_call",
-                tool: part.tool,
-                summary: `Invoked ${part.tool}`,
-                input: part.state?.input,
+                type: "message",
+                role: "assistant",
+                text: part.text.trim(),
+                model:
+                  msg.info.providerID && msg.info.modelID
+                    ? { providerId: msg.info.providerID, modelId: msg.info.modelID }
+                    : undefined,
                 at,
               }
             }
-          } else if (part.type === "text" && part.text && msg.info.time?.completed) {
-            seen.add(partKey)
+          }
+
+          const usageKey = `${msg.info.id}:usage`
+          if (
+            msg.info.time?.completed &&
+            !seen.has(usageKey) &&
+            msg.info.tokens &&
+            (msg.info.tokens.input || msg.info.tokens.output)
+          ) {
+            seen.add(usageKey)
             yield {
-              type: "message",
-              role: "assistant",
-              text: part.text.trim(),
-              model:
-                msg.info.providerID && msg.info.modelID
-                  ? { providerId: msg.info.providerID, modelId: msg.info.modelID }
-                  : undefined,
+              type: "usage",
+              inputTokens: msg.info.tokens.input,
+              outputTokens: msg.info.tokens.output,
+              costUsd: msg.info.cost,
               at,
             }
           }
         }
 
-        const usageKey = `${msg.info.id}:usage`
-        if (
-          msg.info.time?.completed &&
-          !seen.has(usageKey) &&
-          msg.info.tokens &&
-          (msg.info.tokens.input || msg.info.tokens.output)
-        ) {
-          seen.add(usageKey)
-          yield {
-            type: "usage",
-            inputTokens: msg.info.tokens.input,
-            outputTokens: msg.info.tokens.output,
-            costUsd: msg.info.cost,
-            at,
+        const status = statuses?.[sessionId]
+        if (status && status.type !== "idle") {
+          sawBusy = true
+        }
+        if (!status || status.type === "idle") {
+          if (sawBusy || sawCompletedAssistant || ++idlePollsBeforeActivity >= 5) {
+            yield { type: "status", status: "idle", at: new Date().toISOString() }
+            return
           }
         }
-      }
 
-      const status = statuses?.[sessionId]
-      if (!status || status.type === "idle") {
-        yield { type: "status", status: "idle", at: new Date().toISOString() }
-        return
+        await new Promise((r) => setTimeout(r, this.pollIntervalMs))
       }
-
-      await new Promise((r) => setTimeout(r, this.pollIntervalMs))
+    } finally {
+      this.sessionDirectories.delete(sessionId)
     }
   }
 
@@ -332,12 +357,14 @@ export class OpenCodeAdapter implements AgentRuntimePort {
     await this.api(
       runtimeConfig,
       "POST",
-      `/session/${encodeURIComponent(sessionId)}/prompt_async`,
+      `/session/${encodeURIComponent(sessionId)}/prompt_async${this.dirQuery(sessionId)}`,
       { parts: [{ type: "text", text }] },
     )
   }
 
   async interrupt(runtimeConfig: RuntimeConfig, sessionId: string): Promise<void> {
-    await this.api(runtimeConfig, "POST", `/session/${encodeURIComponent(sessionId)}/abort`)
+    const dq = this.dirQuery(sessionId)
+    this.sessionDirectories.delete(sessionId)
+    await this.api(runtimeConfig, "POST", `/session/${encodeURIComponent(sessionId)}/abort${dq}`)
   }
 }
