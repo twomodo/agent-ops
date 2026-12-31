@@ -48,6 +48,11 @@
   --border: #27272a;
   --input: #27272a;
   --ring: #6366f1;
+  --chart-1: #6366f1;
+  --chart-2: #10b981;
+  --chart-3: #f59e0b;
+  --chart-4: #38bdf8;
+  --chart-5: #a855f7;
 }
 
 body {
