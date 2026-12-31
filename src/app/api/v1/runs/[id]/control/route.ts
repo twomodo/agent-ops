@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { enforceRole } from "@/adapters/auth/rbac"
@@ -6,7 +6,7 @@ import { PostgresNotifyEventBus } from "@/adapters/events/postgres-notify"
 import { createRuntimeAdapter, decryptJsonCredentials } from "@/adapters/factory"
 import { ensureDefaultOrganization } from "@/adapters/persistence/postgres/bootstrap"
 import { getDb, getPool } from "@/adapters/persistence/postgres/client"
-import { auditLogs, runs, runtimes } from "@/adapters/persistence/postgres/schema"
+import { auditLogs, runEvents, runs, runtimes } from "@/adapters/persistence/postgres/schema"
 import { PostgresQueueAdapter } from "@/adapters/queue/postgres-queue"
 import type { RuntimeKind } from "@/core/domain/types"
 
@@ -98,7 +98,47 @@ export async function POST(
     credentials: rtCreds,
   }
 
-  if (row.run.externalSessionId) {
+  const isActiveRun =
+    row.run.status === "running" || row.run.status === "wrapping_up" || row.run.status === "queued"
+
+  if (action === "steer" && message) {
+    const [lastEv] = await db
+      .select({ seq: runEvents.seq })
+      .from(runEvents)
+      .where(eq(runEvents.runId, row.run.id))
+      .orderBy(desc(runEvents.seq))
+      .limit(1)
+    const nextSeq = (lastEv?.seq ?? 0) + 1
+
+    await db.insert(runEvents).values({
+      runId: row.run.id,
+      seq: nextSeq,
+      type: "message",
+      payloadJson: {
+        type: "message",
+        role: "user",
+        text: message,
+        at: new Date().toISOString(),
+      },
+    })
+
+    if (isActiveRun && row.run.externalSessionId) {
+      await runtime.sendMessage(rtConfig, row.run.externalSessionId, message).catch(() => {})
+    } else if (!isActiveRun) {
+      const queue = new PostgresQueueAdapter(getPool())
+      await queue.enqueue({
+        organizationId: org.id,
+        projectId: row.run.projectId,
+        kind: "follow_up_run",
+        dedupeKey: `follow_up:${row.run.id}:${Date.now()}`,
+        payload: { source: "chat_follow_up", runId: row.run.id, message },
+      })
+      await db
+        .update(runs)
+        .set({ status: "running", errorMessage: null, finishedAt: null })
+        .where(eq(runs.id, row.run.id))
+    }
+  } else if (row.run.externalSessionId) {
     if (action === "interrupt") {
       await runtime.interrupt(rtConfig, row.run.externalSessionId).catch(() => {})
       await db
@@ -114,8 +154,6 @@ export async function POST(
         )
         .catch(() => {})
       await db.update(runs).set({ status: "wrapping_up" }).where(eq(runs.id, row.run.id))
-    } else if (action === "steer" && message) {
-      await runtime.sendMessage(rtConfig, row.run.externalSessionId, message).catch(() => {})
     }
   } else if (action === "interrupt") {
     await db

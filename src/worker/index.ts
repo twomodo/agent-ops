@@ -427,6 +427,17 @@ async function processDispatchPass(job: QueuedJob): Promise<void> {
           `<!-- agent-ops run=${createdRun.id} -->\n${result.finalMessage}${prNote}`,
         )
         .catch(() => {})
+
+      if (!shouldPrepareWorkspace && plan.targetType === "issue") {
+        await vcs
+          .setLabels(
+            domainProject,
+            { type: "issue", ref: plan.targetRef },
+            ["needs-owner"],
+            ["status:in-progress"],
+          )
+          .catch(() => {})
+      }
     } else if (result.status === "failed" && plan.targetType === "issue") {
       await vcs
         .setLabels(
@@ -537,6 +548,208 @@ async function processSalvageRun(job: QueuedJob): Promise<void> {
   log(`salvaged run ${row.run.id} -> change request #${cr.ref}`)
 }
 
+async function processFollowUpRun(job: QueuedJob): Promise<void> {
+  const runId = typeof job.payload.runId === "string" ? job.payload.runId : null
+  const userMessage = typeof job.payload.message === "string" ? job.payload.message.trim() : ""
+  if (!runId || !userMessage) return
+
+  const db = getDb()
+  const [row] = await db
+    .select({
+      run: runs,
+      project: projects,
+      vcs: vcsConnections,
+      role: agentRoles,
+      runtime: runtimes,
+    })
+    .from(runs)
+    .innerJoin(projects, eq(runs.projectId, projects.id))
+    .innerJoin(vcsConnections, eq(projects.vcsConnectionId, vcsConnections.id))
+    .innerJoin(agentRoles, eq(runs.agentRoleId, agentRoles.id))
+    .innerJoin(runtimes, eq(runs.runtimeId, runtimes.id))
+    .where(and(eq(runs.id, runId), eq(runs.organizationId, job.organizationId)))
+    .limit(1)
+
+  if (!row) return
+
+  const rtCreds = await decryptJsonCredentials(row.runtime.credentialsEnc)
+  const runtimeKind = row.runtime.kind as RuntimeKind
+  const runtime = createRuntimeAdapter(runtimeKind)
+
+  let resolvedProvider: ResolvedProvider | undefined
+  if (row.role.providerId) {
+    const [provRow] = await db
+      .select()
+      .from(providers)
+      .where(
+        and(
+          eq(providers.id, row.role.providerId),
+          eq(providers.organizationId, row.project.organizationId),
+        ),
+      )
+      .limit(1)
+    if (provRow) {
+      const provCreds = await decryptJsonCredentials(provRow.credentialsEnc)
+      resolvedProvider = {
+        id: provRow.id,
+        kind: provRow.kind as ProviderKind,
+        baseUrl: provRow.baseUrl,
+        apiKey: provCreds.apiKey ?? provCreds.token ?? provCreds.secret,
+      }
+    }
+  }
+
+  const existingEvents = await db
+    .select()
+    .from(runEvents)
+    .where(eq(runEvents.runId, row.run.id))
+    .orderBy(desc(runEvents.seq))
+    .limit(30)
+
+  let seq = existingEvents[0]?.seq ?? 0
+
+  const historySummary = [...existingEvents]
+    .reverse()
+    .filter((ev) => ev.type === "message" && typeof ev.payloadJson.text === "string")
+    .slice(-8)
+    .map((ev) => {
+      const r = typeof ev.payloadJson.role === "string" ? ev.payloadJson.role : "system"
+      return `[${r}]: ${String(ev.payloadJson.text).slice(0, 1500)}`
+    })
+    .join("\n\n")
+
+  const runtimeConfig = {
+    id: row.runtime.id,
+    kind: runtimeKind,
+    endpointUrl:
+      runtimeKind === "native" && resolvedProvider?.baseUrl
+        ? resolvedProvider.baseUrl
+        : row.runtime.endpointUrl,
+    credentials:
+      runtimeKind === "native" && resolvedProvider?.apiKey
+        ? { ...rtCreds, apiKey: resolvedProvider.apiKey }
+        : rtCreds,
+  }
+
+  const domainRole: AgentRole = {
+    id: row.role.id,
+    organizationId: row.role.organizationId,
+    projectId: row.role.projectId,
+    slug: row.role.slug,
+    name: row.role.name,
+    runtimeId: row.role.runtimeId,
+    providerId: row.role.providerId,
+    modelId: row.role.modelId,
+    fallbackPolicy: row.role.fallbackModelId
+      ? {
+          mode: "fallback",
+          target: { providerId: row.role.fallbackProviderId ?? "native", modelId: row.role.fallbackModelId },
+        }
+      : { mode: "fail_fast" },
+    systemPrompt: row.role.systemPrompt,
+    permissions: row.role.permissionsJson ?? [],
+    triggers: row.role.triggersJson ?? [],
+    enabled: row.role.enabled,
+  }
+
+  const model = resolvedProvider
+    ? { providerId: resolvedProvider.kind, modelId: row.role.modelId }
+    : runtimeKind === "opencode" && row.role.modelId.includes("/")
+      ? {
+          providerId: row.role.modelId.slice(0, row.role.modelId.indexOf("/")),
+          modelId: row.role.modelId.slice(row.role.modelId.indexOf("/") + 1),
+        }
+      : { providerId: runtimeKind, modelId: row.role.modelId }
+
+  try {
+    const started = await runtime.startSession({
+      runtimeConfig,
+      role: domainRole,
+      model,
+      provider: resolvedProvider,
+      workspacePath: row.run.workspacePath ?? WORK_DIR,
+      title: `Follow-up on run ${row.run.id}`,
+      prompt: historySummary
+        ? `Previous conversation context:\n${historySummary}\n\nFollow-up instruction from operator:\n${userMessage}`
+        : userMessage,
+      timeoutMs: row.project.timeoutMinutes * 60_000,
+    })
+
+    await db
+      .update(runs)
+      .set({ externalSessionId: started.sessionId })
+      .where(eq(runs.id, row.run.id))
+
+    for await (const ev of runtime.streamEvents(runtimeConfig, started.sessionId)) {
+      seq += 1
+      await db.insert(runEvents).values({
+        runId: row.run.id,
+        seq,
+        type: ev.type,
+        payloadJson: ev as unknown as Record<string, unknown>,
+      })
+      await publishEvent({
+        type: "run_event",
+        organizationId: row.project.organizationId,
+        projectId: row.project.id,
+        runId: row.run.id,
+        eventType: ev.type,
+        at: ev.at,
+      })
+    }
+
+    if (row.run.workspacePath && row.run.workItemRef && row.role.slug !== "planner") {
+      const workspace = createWorkspaceAdapter(WORK_DIR)
+      const hasChanges = await workspace.hasChanges(row.run.workspacePath).catch(() => false)
+      if (hasChanges) {
+        const vcsCreds = await decryptJsonCredentials(row.vcs.credentialsEnc)
+        const vcsToken = vcsCreds.token ?? ""
+        if (vcsToken) {
+          const branchName = `agent/${row.role.slug}/issue-${row.run.workItemRef}`.replace(
+            /[^a-zA-Z0-9/_-]/g,
+            "-",
+          )
+          await workspace.commitAndPush({
+            workspacePath: row.run.workspacePath,
+            branch: branchName,
+            message: `Follow-up update for #${row.run.workItemRef}`,
+            defaultBranch: row.project.defaultBranch,
+            authToken: vcsToken,
+          })
+        }
+      }
+    }
+
+    await db
+      .update(runs)
+      .set({ status: "succeeded", finishedAt: new Date() })
+      .where(eq(runs.id, row.run.id))
+  } catch (error) {
+    const errMsg = error instanceof Error ? error.message : String(error)
+    seq += 1
+    await db.insert(runEvents).values({
+      runId: row.run.id,
+      seq,
+      type: "error",
+      payloadJson: { type: "error", message: errMsg, recoverable: false, at: new Date().toISOString() },
+    })
+    await db
+      .update(runs)
+      .set({ status: "failed", errorMessage: errMsg, finishedAt: new Date() })
+      .where(eq(runs.id, row.run.id))
+  }
+
+  await publishEvent({
+    type: "run_finished",
+    organizationId: row.project.organizationId,
+    projectId: row.project.id,
+    projectSlug: row.project.slug,
+    repoFullName: row.project.repoFullName,
+    runId: row.run.id,
+    at: new Date().toISOString(),
+  })
+}
+
 async function tick(): Promise<void> {
   const health = await checkDatabaseHealth()
   if (!health.ok) {
@@ -563,6 +776,8 @@ async function tick(): Promise<void> {
 
     if (job.kind === "salvage_run") {
       await processSalvageRun(job)
+    } else if (job.kind === "follow_up_run") {
+      await processFollowUpRun(job)
     } else {
       await processDispatchPass(job)
     }
