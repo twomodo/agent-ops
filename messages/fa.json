@@ -251,6 +251,21 @@
     "tokensUnit": "توکن",
     "modelLabel": "مدل",
     "openChangeRequest": "باز کردن MR/PR",
-    "salvageMr": "نجات و ساخت MR"
+    "salvageMr": "نجات و ساخت MR",
+    "viewChat": "نمای چت",
+    "viewDebug": "لاگ خام (Debug)",
+    "jumpToLatest": "رفتن به آخرین پیام",
+    "exploredSteps": "بررسی {count} مورد",
+    "todoTitle": "چک‌لیست پیشرفت ایجنت",
+    "todoEmpty": "هنوز چک‌لیستی ثبت نشده است.",
+    "changedFilesTitle": "فایل‌های تغییریافته",
+    "changedFilesEmpty": "هنوز فایلی تغییر نکرده است.",
+    "usageSummaryTitle": "خلاصه اجرا",
+    "toolCallsLabel": "اجرای ابزارها",
+    "costLabel": "هزینه تخمینی",
+    "agentWorking": "ایجنت در حال کار است...",
+    "eventUser": "شما",
+    "showOutput": "نمایش خروجی",
+    "hideOutput": "بستن خروجی"
   }
 }
