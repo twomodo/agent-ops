@@ -20,6 +20,14 @@ interface OpenCodePart {
   }
 }
 
+interface OpenCodeMessageError {
+  readonly name?: string
+  readonly message?: string
+  readonly data?: {
+    readonly message?: string
+  }
+}
+
 interface OpenCodeMessageRecord {
   readonly info: {
     readonly id: string
@@ -27,6 +35,7 @@ interface OpenCodeMessageRecord {
     readonly providerID?: string
     readonly modelID?: string
     readonly cost?: number
+    readonly error?: OpenCodeMessageError
     readonly tokens?: {
       readonly input?: number
       readonly output?: number
@@ -41,21 +50,28 @@ interface OpenCodeMessageRecord {
 
 interface OpenCodeSessionStatus {
   readonly type: "idle" | "busy" | "retry"
+  readonly attempt?: number
+  readonly message?: string
 }
 
 type FetchFn = typeof fetch
 
+const DEFAULT_SESSION_TIMEOUT_MS = 30 * 60_000
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
+
 export class OpenCodeAdapter implements AgentRuntimePort {
   readonly kind = "opencode" as const
   private readonly sessionDirectories = new Map<string, string>()
+  private readonly sessionTimeouts = new Map<string, number>()
 
   constructor(
     private readonly fetchFn: FetchFn = fetch,
     private readonly pollIntervalMs = 3_000,
+    private readonly requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
   ) {}
 
-  private dirQuery(sessionId: string): string {
-    const dir = this.sessionDirectories.get(sessionId)
+  private dirQuery(sessionId: string, workspacePath?: string): string {
+    const dir = workspacePath ?? this.sessionDirectories.get(sessionId)
     return dir ? `?directory=${encodeURIComponent(dir)}` : ""
   }
 
@@ -95,6 +111,7 @@ export class OpenCodeAdapter implements AgentRuntimePort {
         "content-type": "application/json",
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(this.requestTimeoutMs),
     })
     if (!response.ok) {
       throw new Error(`OpenCode ${method} ${path}: ${response.status} ${await response.text()}`)
@@ -212,6 +229,9 @@ export class OpenCodeAdapter implements AgentRuntimePort {
       model: { providerID: req.model.providerId, id: req.model.modelId },
     })
     this.sessionDirectories.set(session.id, req.workspacePath)
+    if (Number.isFinite(req.timeoutMs) && req.timeoutMs > 0) {
+      this.sessionTimeouts.set(session.id, req.timeoutMs)
+    }
 
     await this.api(
       req.runtimeConfig,
@@ -230,18 +250,37 @@ export class OpenCodeAdapter implements AgentRuntimePort {
   async *streamEvents(
     runtimeConfig: RuntimeConfig,
     sessionId: string,
+    options?: { readonly timeoutMs?: number; readonly workspacePath?: string },
   ): AsyncIterable<NormalizedAgentEvent> {
     const seen = new Set<string>()
-    const dq = this.dirQuery(sessionId)
+    const dq = this.dirQuery(sessionId, options?.workspacePath)
+    const configuredTimeout = options?.timeoutMs ?? this.sessionTimeouts.get(sessionId)
+    const timeoutMs =
+      configuredTimeout !== undefined && Number.isFinite(configuredTimeout) && configuredTimeout > 0
+        ? configuredTimeout
+        : DEFAULT_SESSION_TIMEOUT_MS
+    const deadline = Date.now() + timeoutMs
     let failures = 0
     let sawBusy = false
     let sawCompletedAssistant = false
     let idlePollsBeforeActivity = 0
+    let lastRetryMessage: string | null = null
 
     yield { type: "status", status: "running", at: new Date().toISOString() }
 
     try {
       for (;;) {
+        if (Date.now() >= deadline) {
+          await this.interrupt(runtimeConfig, sessionId, options?.workspacePath).catch(() => {})
+          yield {
+            type: "error",
+            message: `OpenCode session timed out after ${Math.max(1, Math.round(timeoutMs / 1000))}s`,
+            recoverable: false,
+            at: new Date().toISOString(),
+          }
+          return
+        }
+
         let messages: OpenCodeMessageRecord[]
         let statuses: Record<string, OpenCodeSessionStatus>
         try {
@@ -268,7 +307,8 @@ export class OpenCodeAdapter implements AgentRuntimePort {
             }
             return
           }
-          await new Promise((r) => setTimeout(r, this.pollIntervalMs))
+          const waitMs = Math.min(this.pollIntervalMs, Math.max(0, deadline - Date.now()))
+          if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs))
           continue
         }
 
@@ -278,6 +318,22 @@ export class OpenCodeAdapter implements AgentRuntimePort {
           const at = msg.info.time?.created
             ? new Date(msg.info.time.created).toISOString()
             : new Date().toISOString()
+
+          const errorKey = `${msg.info.id}:error`
+          if (msg.info.error && !seen.has(errorKey)) {
+            seen.add(errorKey)
+            const errMsg =
+              msg.info.error.data?.message ??
+              msg.info.error.message ??
+              msg.info.error.name ??
+              "OpenCode assistant error"
+            yield {
+              type: "error",
+              message: errMsg,
+              recoverable: false,
+              at,
+            }
+          }
 
           for (const part of msg.parts ?? []) {
             const partKey = `${msg.info.id}:${part.id ?? part.type}:${part.state?.status ?? ""}`
@@ -338,6 +394,20 @@ export class OpenCodeAdapter implements AgentRuntimePort {
         const status = statuses?.[sessionId]
         if (status && status.type !== "idle") {
           sawBusy = true
+          if (status.type === "retry") {
+            const retryMsg = status.message
+              ? `OpenCode retrying (attempt ${status.attempt ?? "?"}): ${status.message}`
+              : "OpenCode session is retrying after a transient error"
+            if (retryMsg !== lastRetryMessage) {
+              lastRetryMessage = retryMsg
+              yield {
+                type: "error",
+                message: retryMsg,
+                recoverable: true,
+                at: new Date().toISOString(),
+              }
+            }
+          }
         }
         if (!status || status.type === "idle") {
           if (sawBusy || sawCompletedAssistant || ++idlePollsBeforeActivity >= 5) {
@@ -346,25 +416,37 @@ export class OpenCodeAdapter implements AgentRuntimePort {
           }
         }
 
-        await new Promise((r) => setTimeout(r, this.pollIntervalMs))
+        const waitMs = Math.min(this.pollIntervalMs, Math.max(0, deadline - Date.now()))
+        if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs))
       }
     } finally {
       this.sessionDirectories.delete(sessionId)
+      this.sessionTimeouts.delete(sessionId)
     }
   }
 
-  async sendMessage(runtimeConfig: RuntimeConfig, sessionId: string, text: string): Promise<void> {
+  async sendMessage(
+    runtimeConfig: RuntimeConfig,
+    sessionId: string,
+    text: string,
+    workspacePath?: string,
+  ): Promise<void> {
     await this.api(
       runtimeConfig,
       "POST",
-      `/session/${encodeURIComponent(sessionId)}/prompt_async${this.dirQuery(sessionId)}`,
+      `/session/${encodeURIComponent(sessionId)}/prompt_async${this.dirQuery(sessionId, workspacePath)}`,
       { parts: [{ type: "text", text }] },
     )
   }
 
-  async interrupt(runtimeConfig: RuntimeConfig, sessionId: string): Promise<void> {
-    const dq = this.dirQuery(sessionId)
+  async interrupt(
+    runtimeConfig: RuntimeConfig,
+    sessionId: string,
+    workspacePath?: string,
+  ): Promise<void> {
+    const dq = this.dirQuery(sessionId, workspacePath)
     this.sessionDirectories.delete(sessionId)
+    this.sessionTimeouts.delete(sessionId)
     await this.api(runtimeConfig, "POST", `/session/${encodeURIComponent(sessionId)}/abort${dq}`)
   }
 }

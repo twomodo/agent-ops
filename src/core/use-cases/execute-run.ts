@@ -106,9 +106,14 @@ export async function executeAgentRun(input: ExecuteRunInput): Promise<ExecuteRu
       .recordEvent(traceCtx, promptEvent)
       .catch((err) => input.onObservabilityError?.(err))
 
-    for await (const event of input.runtime.streamEvents(input.runtimeConfig, sessionId)) {
+    for await (const event of input.runtime.streamEvents(input.runtimeConfig, sessionId, {
+      timeoutMs: input.timeoutMs,
+      workspacePath: input.workspacePath,
+    })) {
       if (event.type === "message" && event.model && !isSameModel(activeModel, event.model)) {
-        await input.runtime.interrupt(input.runtimeConfig, sessionId).catch(() => {})
+        await input.runtime
+          .interrupt(input.runtimeConfig, sessionId, input.workspacePath)
+          .catch(() => {})
         throw new Error(
           `Silent model fallback detected: expected ${activeModel.providerId}/${activeModel.modelId}, got ${event.model.providerId}/${event.model.modelId}`,
         )

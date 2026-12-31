@@ -661,18 +661,21 @@ async function processFollowUpRun(job: QueuedJob): Promise<void> {
         }
       : { providerId: runtimeKind, modelId: row.role.modelId }
 
+  const workspacePath = row.run.workspacePath ?? WORK_DIR
+  const timeoutMs = row.project.timeoutMinutes * 60_000
+
   try {
     const started = await runtime.startSession({
       runtimeConfig,
       role: domainRole,
       model,
       provider: resolvedProvider,
-      workspacePath: row.run.workspacePath ?? WORK_DIR,
+      workspacePath,
       title: `Follow-up on run ${row.run.id}`,
       prompt: historySummary
         ? `Previous conversation context:\n${historySummary}\n\nFollow-up instruction from operator:\n${userMessage}`
         : userMessage,
-      timeoutMs: row.project.timeoutMinutes * 60_000,
+      timeoutMs,
     })
 
     await db
@@ -680,7 +683,22 @@ async function processFollowUpRun(job: QueuedJob): Promise<void> {
       .set({ externalSessionId: started.sessionId })
       .where(eq(runs.id, row.run.id))
 
-    for await (const ev of runtime.streamEvents(runtimeConfig, started.sessionId)) {
+    let interrupted = false
+    for await (const ev of runtime.streamEvents(runtimeConfig, started.sessionId, {
+      timeoutMs,
+      workspacePath,
+    })) {
+      const [currentRun] = await db
+        .select({ status: runs.status })
+        .from(runs)
+        .where(eq(runs.id, row.run.id))
+        .limit(1)
+      if (currentRun?.status === "interrupted") {
+        await runtime.interrupt(runtimeConfig, started.sessionId, workspacePath).catch(() => {})
+        interrupted = true
+        break
+      }
+
       seq += 1
       await db.insert(runEvents).values({
         runId: row.run.id,
@@ -692,40 +710,49 @@ async function processFollowUpRun(job: QueuedJob): Promise<void> {
         type: "run_event",
         organizationId: row.project.organizationId,
         projectId: row.project.id,
+        projectSlug: row.project.slug,
+        repoFullName: row.project.repoFullName,
         runId: row.run.id,
-        eventType: ev.type,
+        event: ev,
         at: ev.at,
       })
-    }
 
-    if (row.run.workspacePath && row.run.workItemRef && row.role.slug !== "planner") {
-      const workspace = createWorkspaceAdapter(WORK_DIR)
-      const hasChanges = await workspace.hasChanges(row.run.workspacePath).catch(() => false)
-      if (hasChanges) {
-        const vcsCreds = await decryptJsonCredentials(row.vcs.credentialsEnc)
-        const vcsToken = vcsCreds.token ?? ""
-        if (vcsToken) {
-          const branchName = `agent/${row.role.slug}/issue-${row.run.workItemRef}`.replace(
-            /[^a-zA-Z0-9/_-]/g,
-            "-",
-          )
-          await workspace.commitAndPush({
-            workspacePath: row.run.workspacePath,
-            branch: branchName,
-            message: `Follow-up update for #${row.run.workItemRef}`,
-            defaultBranch: row.project.defaultBranch,
-            authToken: vcsToken,
-          })
-        }
+      if (ev.type === "error" && !ev.recoverable) {
+        throw new Error(ev.message)
       }
     }
 
-    await db
-      .update(runs)
-      .set({ status: "succeeded", finishedAt: new Date() })
-      .where(eq(runs.id, row.run.id))
+    if (!interrupted) {
+      if (row.run.workspacePath && row.run.workItemRef && row.role.slug !== "planner") {
+        const workspace = createWorkspaceAdapter(WORK_DIR)
+        const hasChanges = await workspace.hasChanges(row.run.workspacePath).catch(() => false)
+        if (hasChanges) {
+          const vcsCreds = await decryptJsonCredentials(row.vcs.credentialsEnc)
+          const vcsToken = vcsCreds.token ?? ""
+          if (vcsToken) {
+            const branchName = `agent/${row.role.slug}/issue-${row.run.workItemRef}`.replace(
+              /[^a-zA-Z0-9/_-]/g,
+              "-",
+            )
+            await workspace.commitAndPush({
+              workspacePath: row.run.workspacePath,
+              branch: branchName,
+              message: `Follow-up update for #${row.run.workItemRef}`,
+              defaultBranch: row.project.defaultBranch,
+              authToken: vcsToken,
+            })
+          }
+        }
+      }
+
+      await db
+        .update(runs)
+        .set({ status: "succeeded", finishedAt: new Date() })
+        .where(eq(runs.id, row.run.id))
+    }
   } catch (error) {
     const errMsg = error instanceof Error ? error.message : String(error)
+    log(`follow-up run ${row.run.id} failed: ${errMsg}`)
     seq += 1
     await db.insert(runEvents).values({
       runId: row.run.id,

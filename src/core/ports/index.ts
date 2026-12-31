@@ -50,9 +50,22 @@ export interface AgentRuntimePort {
     readonly prompt: string
     readonly timeoutMs: number
   }): Promise<{ readonly sessionId: string }>
-  streamEvents(runtimeConfig: RuntimeConfig, sessionId: string): AsyncIterable<NormalizedAgentEvent>
-  sendMessage(runtimeConfig: RuntimeConfig, sessionId: string, text: string): Promise<void>
-  interrupt(runtimeConfig: RuntimeConfig, sessionId: string): Promise<void>
+  streamEvents(
+    runtimeConfig: RuntimeConfig,
+    sessionId: string,
+    options?: { readonly timeoutMs?: number; readonly workspacePath?: string },
+  ): AsyncIterable<NormalizedAgentEvent>
+  sendMessage(
+    runtimeConfig: RuntimeConfig,
+    sessionId: string,
+    text: string,
+    workspacePath?: string,
+  ): Promise<void>
+  interrupt(
+    runtimeConfig: RuntimeConfig,
+    sessionId: string,
+    workspacePath?: string,
+  ): Promise<void>
 }
 
 export interface TargetRef {

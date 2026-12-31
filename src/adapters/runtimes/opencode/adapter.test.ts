@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import type { AgentRole } from "@/core/domain/types"
+import type { AgentRole, NormalizedAgentEvent } from "@/core/domain/types"
 import type { RuntimeConfig } from "@/core/ports"
 import { OpenCodeAdapter } from "./adapter"
 
@@ -201,4 +201,138 @@ test("OpenCodeAdapter passes ?directory= on polling and waits through initial st
   assert.equal(statusQueries.length, 3)
   assert.ok(statusQueries.every((q) => q === "?directory=%2Fwork%2Fagent-ops%2Fissue-22"))
   assert.equal(events.some((e) => e.type === "message" && e.text === "Finished edits."), true)
+})
+
+test("OpenCodeAdapter aborts session and emits fatal error when timeoutMs is exceeded", async () => {
+  const abortedUrls: string[] = []
+  const mockFetch = (async (input: string | URL, init?: RequestInit) => {
+    const parsed = new URL(String(input))
+    if (parsed.pathname === "/config/providers") {
+      return new Response(
+        JSON.stringify({ providers: [{ id: "litellm", models: { "gpt-4o": { id: "gpt-4o" } } }] }),
+        { status: 200 },
+      )
+    }
+    if (parsed.pathname === "/session") {
+      return new Response(JSON.stringify({ id: "ses_hang" }), { status: 200 })
+    }
+    if (parsed.pathname === "/session/ses_hang/prompt_async") {
+      return new Response(null, { status: 204 })
+    }
+    if (parsed.pathname === "/session/ses_hang/abort") {
+      abortedUrls.push(`${init?.method ?? "GET"} ${parsed.pathname}${parsed.search}`)
+      return new Response("true", { status: 200 })
+    }
+    if (parsed.pathname === "/session/status") {
+      return new Response(JSON.stringify({ ses_hang: { type: "busy" } }), { status: 200 })
+    }
+    if (parsed.pathname === "/session/ses_hang/message") {
+      return new Response(JSON.stringify([]), { status: 200 })
+    }
+    return new Response("ok", { status: 200 })
+  }) as typeof fetch
+
+  const adapter = new OpenCodeAdapter(mockFetch, 5)
+  const started = await adapter.startSession({
+    runtimeConfig,
+    role: coderRole,
+    model: { providerId: "litellm", modelId: "gpt-4o" },
+    workspacePath: "/work/repo",
+    title: "Hanging run",
+    prompt: "Run slow command",
+    timeoutMs: 25,
+  })
+
+  const events = []
+  for await (const ev of adapter.streamEvents(runtimeConfig, started.sessionId)) {
+    events.push(ev)
+  }
+
+  assert.deepEqual(abortedUrls, ["POST /session/ses_hang/abort?directory=%2Fwork%2Frepo"])
+  const timeoutErr = events.find(
+    (e): e is Extract<NormalizedAgentEvent, { type: "error" }> =>
+      e.type === "error" && !e.recoverable,
+  )
+  assert.ok(timeoutErr, "expected non-recoverable timeout error event")
+  assert.match(timeoutErr.message, /timed out/i)
+})
+
+test("OpenCodeAdapter surfaces retry status and assistant message errors", async () => {
+  let statusPolls = 0
+  let messagePolls = 0
+  const mockFetch = (async (input: string | URL) => {
+    const parsed = new URL(String(input))
+    if (parsed.pathname === "/session/status") {
+      statusPolls += 1
+      if (statusPolls <= 2) {
+        return new Response(
+          JSON.stringify({
+            ses_retry: { type: "retry", attempt: 2, message: "429 rate limited" },
+          }),
+          { status: 200 },
+        )
+      }
+      return new Response(JSON.stringify({ ses_retry: { type: "idle" } }), { status: 200 })
+    }
+    if (parsed.pathname === "/session/ses_retry/message") {
+      messagePolls += 1
+      if (messagePolls <= 2) return new Response(JSON.stringify([]), { status: 200 })
+      return new Response(
+        JSON.stringify([
+          {
+            info: {
+              id: "m_err",
+              role: "assistant",
+              error: { name: "APIError", data: { message: "Provider quota exceeded" } },
+              time: { created: 100, completed: 200 },
+            },
+            parts: [],
+          },
+        ]),
+        { status: 200 },
+      )
+    }
+    return new Response("ok", { status: 200 })
+  }) as typeof fetch
+
+  const adapter = new OpenCodeAdapter(mockFetch, 1)
+  const events = []
+  for await (const ev of adapter.streamEvents(runtimeConfig, "ses_retry", {
+    timeoutMs: 1000,
+    workspacePath: "/work/repo",
+  })) {
+    events.push(ev)
+  }
+
+  const retryEvents = events.filter(
+    (e): e is Extract<NormalizedAgentEvent, { type: "error" }> =>
+      e.type === "error" && e.recoverable,
+  )
+  assert.equal(retryEvents.length, 1, "retry error should be deduplicated across identical polls")
+  assert.match(retryEvents[0]?.message ?? "", /429 rate limited/)
+
+  const fatalEvents = events.filter(
+    (e): e is Extract<NormalizedAgentEvent, { type: "error" }> =>
+      e.type === "error" && !e.recoverable,
+  )
+  assert.equal(fatalEvents.length, 1)
+  assert.match(fatalEvents[0]?.message ?? "", /Provider quota exceeded/)
+})
+
+test("OpenCodeAdapter forwards explicit workspacePath on sendMessage and interrupt from a fresh instance", async () => {
+  const requests: string[] = []
+  const mockFetch = (async (input: string | URL, init?: RequestInit) => {
+    const parsed = new URL(String(input))
+    requests.push(`${init?.method ?? "GET"} ${parsed.pathname}${parsed.search}`)
+    return new Response(null, { status: 204 })
+  }) as typeof fetch
+
+  const freshAdapter = new OpenCodeAdapter(mockFetch, 1)
+  await freshAdapter.sendMessage(runtimeConfig, "ses_remote", "wrap up", "/work/agent-ops/issue-28")
+  await freshAdapter.interrupt(runtimeConfig, "ses_remote", "/work/agent-ops/issue-28")
+
+  assert.deepEqual(requests, [
+    "POST /session/ses_remote/prompt_async?directory=%2Fwork%2Fagent-ops%2Fissue-28",
+    "POST /session/ses_remote/abort?directory=%2Fwork%2Fagent-ops%2Fissue-28",
+  ])
 })

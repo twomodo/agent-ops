@@ -123,7 +123,9 @@ export async function POST(
     })
 
     if (isActiveRun && row.run.externalSessionId) {
-      await runtime.sendMessage(rtConfig, row.run.externalSessionId, message).catch(() => {})
+      await runtime
+        .sendMessage(rtConfig, row.run.externalSessionId, message, row.run.workspacePath ?? undefined)
+        .catch(() => {})
     } else if (!isActiveRun) {
       const queue = new PostgresQueueAdapter(getPool())
       await queue.enqueue({
@@ -140,7 +142,9 @@ export async function POST(
     }
   } else if (row.run.externalSessionId) {
     if (action === "interrupt") {
-      await runtime.interrupt(rtConfig, row.run.externalSessionId).catch(() => {})
+      await runtime
+        .interrupt(rtConfig, row.run.externalSessionId, row.run.workspacePath ?? undefined)
+        .catch(() => {})
       await db
         .update(runs)
         .set({ status: "interrupted", finishedAt: new Date() })
@@ -151,6 +155,7 @@ export async function POST(
           rtConfig,
           row.run.externalSessionId,
           "Operator requested immediate wrap-up. Summarize your progress and finish cleanly.",
+          row.run.workspacePath ?? undefined,
         )
         .catch(() => {})
       await db.update(runs).set({ status: "wrapping_up" }).where(eq(runs.id, row.run.id))
