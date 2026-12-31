@@ -251,6 +251,21 @@
     "tokensUnit": "tokens",
     "modelLabel": "Model",
     "openChangeRequest": "Open MR/PR",
-    "salvageMr": "Salvage MR"
+    "salvageMr": "Salvage MR",
+    "viewChat": "Chat",
+    "viewDebug": "Raw Debug",
+    "jumpToLatest": "Jump to latest",
+    "exploredSteps": "Explored {count} steps",
+    "todoTitle": "Agent Checklist",
+    "todoEmpty": "No checklist items reported yet.",
+    "changedFilesTitle": "Modified Files",
+    "changedFilesEmpty": "No file changes recorded yet.",
+    "usageSummaryTitle": "Run Summary",
+    "toolCallsLabel": "Tool Calls",
+    "costLabel": "Est. Cost",
+    "agentWorking": "Agent is actively working...",
+    "eventUser": "You",
+    "showOutput": "View output",
+    "hideOutput": "Hide output"
   }
 }
